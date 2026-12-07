@@ -15,6 +15,11 @@ from qe_testingtrace.reporting.components import (
     render_steps,
     render_trace_hint,
 )
+from qe_testingtrace.reporting.riskmatrix import (
+    RISK_MATRIX_CSS,
+    items_from_results,
+    render_risk_matrix,
+)
 
 
 def render_executive_report(run_record: dict[str, Any]) -> str:
@@ -104,6 +109,8 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
         compute_coverage(cov_items, discovered),
         skipped=[str(s) for s in skipped_raw] if isinstance(skipped_raw, list) else [],
     )
+
+    matrix_html = render_risk_matrix(items_from_results(cov_items) or [])
 
     table_rows = (
         "".join(rows)
@@ -320,6 +327,7 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
     .muted {{ color: var(--muted); }}
     .empty-row {{ text-align: center; color: var(--muted); padding: 20px; }}
 {COVERAGE_CSS}
+{RISK_MATRIX_CSS}
   </style>
 </head>
 <body>
@@ -358,6 +366,7 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
       <strong>Nota:</strong> Este informe contiene exclusivamente la última ejecución.
     </section>
 
+    {matrix_html}
     {coverage_html}
 
     <div class="table-wrap">

@@ -5,7 +5,13 @@ from qe_testingtrace.runner.service import execute_run
 pytestmark = pytest.mark.e2e
 
 
-def test_real_run_against_saucedemo(settings):
+@pytest.mark.parametrize("workers,reuse", [(1, False), (3, False), (3, True)])
+def test_real_run_against_saucedemo(settings, workers, reuse):
+    from dataclasses import replace
+
+    settings = replace(
+        settings, runner=replace(settings.runner, workers=workers, reuse_session=reuse)
+    )
     record = execute_run(settings)
     assert record.failed == 0
     assert len(record.results) == 12

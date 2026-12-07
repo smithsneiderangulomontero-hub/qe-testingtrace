@@ -14,6 +14,7 @@ from urllib.parse import quote, unquote
 
 from qe_testingtrace import APP_NAME, __version__
 from qe_testingtrace.domain.coverage import compute_coverage
+from qe_testingtrace.domain.matrix import IMPACT_LABELS, LIKELIHOOD_LABELS
 from qe_testingtrace.domain.models import Scenario
 from qe_testingtrace.reporting.charts import (
     COLOR_FAILED,
@@ -42,6 +43,12 @@ from qe_testingtrace.reporting.data import (
     run_stats,
     short_title,
     status_of,
+)
+from qe_testingtrace.reporting.riskmatrix import (
+    MatrixItem,
+    items_from_results,
+    render_risk_matrix,
+    zone_chip,
 )
 from qe_testingtrace.storage.events import summarize
 
@@ -255,6 +262,10 @@ def _overview(runs: Runs, cases: list[CaseView]) -> str:
     return (
         _header("Overview", "Resumen de casos, ejecuciones y riesgo")
         + f'<div class="kpi-row">{kpis}</div>'
+        + render_risk_matrix(
+            [MatrixItem(c.key, c.title, c.impact, c.likelihood, c.status) for c in cases],
+            link=True,
+        )
         + f'<div class="donut-row">{"".join(donuts)}</div>'
         + trend_bars(trend_points, "Tendencia de éxito (últimos runs)")
         + recent_html
@@ -280,11 +291,13 @@ def _cases_page(cases: list[CaseView]) -> str:
         blob = f"{c.key} {c.title} {c.feature} {c.kind} {c.risk_level} {' '.join(c.labels)}".lower()
         rows.append(
             f'<tr data-row data-feature="{_e(c.feature)}" data-kind="{_e(c.kind)}" '
-            f'data-risk="{_e(c.risk_level)}" data-status="{_e(c.status)}" data-search="{_e(blob)}">'
+            f'data-risk="{_e(c.risk_level)}" data-status="{_e(c.status)}" data-zone="{c.zone.value}" '
+            f'data-search="{_e(blob)}">'
             f'<td class="mono"><a href="{_href("cases", c.key)}">{_e(c.key)}</a></td>'
             f'<td><a href="{_href("cases", c.key)}">{_e(short_title(c.key, c.title))}</a></td>'
             f"<td>{_e(c.feature)}</td><td>{kind_chip(c.kind)}</td>"
             f"<td>{_risk_tag(c.risk_level, c.risk_score)}</td>"
+            f"<td>{zone_chip(c.zone)}</td>"
             f"<td>{_status_badge(c.status)}</td></tr>"
         )
     filters = (
@@ -293,10 +306,11 @@ def _cases_page(cases: list[CaseView]) -> str:
         f'<select id="f-feature"><option value="">Capacidad: todas</option>{_options(features)}</select>'
         f'<select id="f-kind"><option value="">Tipo: todos</option>{_options(["happypath", "unhappypath"])}</select>'
         f'<select id="f-risk"><option value="">Riesgo: todos</option>{_options(["ALTO", "MEDIO", "BAJO"])}</select>'
+        f'<select id="f-zone"><option value="">Zona: todas</option>{_options(["critica", "vigilar", "bajo"])}</select>'
         f'<select id="f-status"><option value="">Estado: todos</option>{_options(["PASSED", "FAILED", "UNTESTED"])}</select>'
         f'<span class="muted" id="f-count">{len(cases)} casos</span></div>'
     )
-    head = "<thead><tr><th>ID</th><th>Título</th><th>Capacidad</th><th>Tipo</th><th>Riesgo</th><th>Estado</th></tr></thead>"
+    head = "<thead><tr><th>ID</th><th>Título</th><th>Capacidad</th><th>Tipo</th><th>Riesgo</th><th>Zona</th><th>Estado</th></tr></thead>"
     return (
         _header("Test Cases", f"{len(cases)} casos · ordenados por riesgo")
         + filters
@@ -321,6 +335,8 @@ def _case_detail(c: CaseView) -> str:
     crumbs = '<div class="crumbs"><a href="/cases">Test Cases</a> / </div>'
     meta = (
         f"{_status_badge(c.status)} {kind_chip(c.kind)} {_risk_tag(c.risk_level, c.risk_score)} "
+        f"{zone_chip(c.zone)} "
+        f'<span class="chip">Impacto {IMPACT_LABELS[c.impact]} · Prob. {LIKELIHOOD_LABELS[c.likelihood]}</span>'
         f'<span class="chip">{_e(c.feature)}</span>'
         + "".join(
             f'<span class="chip">{_e(lbl)}</span>'
@@ -428,6 +444,7 @@ def _run_detail(run: Mapping[str, Any]) -> str:
         )
         + f'<div class="card run-progress"><h3>Progreso</h3>{progress_bar(st.passed, st.failed)}'
         f'<p class="muted mono">{_e(run.get("run_id", ""))}</p></div></div>'
+        + render_risk_matrix(items_from_results(items) or [], link=True)
         + render_coverage(compute_coverage(items, discovered), skipped=skipped)
         + f'<section><h2>Resultados</h2><div class="card flush"><table class="table">{head}<tbody>{rows}</tbody></table></div></section>'
     )

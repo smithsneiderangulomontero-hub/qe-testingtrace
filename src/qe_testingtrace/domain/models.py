@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from qe_testingtrace.domain.matrix import zone_for
+
 
 class Status(StrEnum):
     PASSED = "PASSED"
@@ -104,10 +106,16 @@ class ScenarioResult:
     trace: str | None = None
     steps: tuple[StepResult, ...] = ()
     signals: tuple[dict[str, str], ...] = ()
+    impact: int = 2
+    likelihood: int = 2
 
     @property
     def passed(self) -> bool:
         return self.status is Status.PASSED
+
+    @property
+    def zone(self) -> str:
+        return zone_for(self.impact, self.likelihood).value
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -129,6 +137,9 @@ class ScenarioResult:
             "trace": self.trace,
             "steps": [s.to_dict() for s in self.steps],
             "signals": [dict(s) for s in self.signals],
+            "impact": self.impact,
+            "likelihood": self.likelihood,
+            "zone": self.zone,
         }
 
 

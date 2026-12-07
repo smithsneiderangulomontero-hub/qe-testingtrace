@@ -34,6 +34,12 @@ class FakeRunner:
     def discover_features(self, username: str, password: str):
         return list(self.features)
 
+    def session_state(self):
+        return ("standard_user", {"cookies": []})
+
+    def use_session(self, session):
+        self.session = session
+
     def run_scenario(self, scenario: Scenario, evidence_dir: Path, trace_dir: Path) -> Outcome:
         if scenario.case_key in self.crash:
             raise RuntimeError("kaput")
@@ -168,3 +174,101 @@ def test_failed_case_logs_error_level_and_abort_is_logged(settings):
         execute_run(settings, factory(FakeRunner(page)))
     last = json.loads(settings.paths.events_log.read_text().splitlines()[-1])
     assert last["event"] == "run.abort" and last["reason"] == "login_form_not_found"
+
+
+def _settings_with(settings, **kwargs):
+    return replace(settings, runner=replace(settings.runner, **kwargs))
+
+
+def test_parallel_run_executes_every_case_once_in_plan_order(settings):
+    import threading
+
+    started, lock = [], threading.Lock()
+    threads_used = set()
+
+    class Slow(FakeRunner):
+        def run_scenario(self, scenario, evidence_dir, trace_dir):
+            import time
+
+            with lock:
+                started.append(scenario.case_key)
+                threads_used.add(threading.get_ident())
+            time.sleep(0.05)
+            return Outcome(True, "ok")
+
+    runners = []
+
+    def parallel_factory(_settings):
+        runner = Slow()
+        runners.append(runner)
+        return nullcontext(runner)
+
+    record = execute_run(_settings_with(settings, workers=4), parallel_factory)
+
+    assert sorted(started) == sorted(set(started)) and len(started) == 12  # sin duplicados
+    assert len(threads_used) > 1  # realmente concurrente
+    assert [r.case_id for r in record.results] == list(range(1, 13))  # orden por riesgo
+    assert record.results[0].case_key == "SD-NEG-05"
+    assert len(runners) == 4  # 1 principal + 3 workers
+    events = [json.loads(x) for x in settings.paths.events_log.read_text().splitlines()]
+    assert next(e for e in events if e["event"] == "run.workers")["workers"] == 4
+    assert [e["event"] for e in events].count("case.end") == 12
+
+
+def test_worker_that_fails_to_start_does_not_lose_cases(settings):
+    calls = {"n": 0}
+
+    def flaky_factory(_settings):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("no hay navegador")
+        return nullcontext(FakeRunner())
+
+    record = execute_run(_settings_with(settings, workers=3), flaky_factory)
+    assert len(record.results) == 12 and record.failed == 0
+    events = [json.loads(x) for x in settings.paths.events_log.read_text().splitlines()]
+    assert sum(1 for e in events if e["event"] == "worker.error") == 2
+
+
+def test_workers_never_exceed_number_of_cases(settings):
+    runners = []
+
+    def factory_(_s):
+        runners.append(1)
+        return nullcontext(FakeRunner(features=("login",)))
+
+    execute_run(_settings_with(settings, workers=50), factory_)  # 6 casos de login
+    assert len(runners) == 6
+
+
+def test_session_is_shared_only_when_enabled(settings):
+    seen = []
+
+    class Spy(FakeRunner):
+        def use_session(self, session):
+            seen.append(session)
+
+    execute_run(
+        _settings_with(settings, reuse_session=False, workers=1), lambda _s: nullcontext(Spy())
+    )
+    assert seen == [None]
+    seen.clear()
+    execute_run(
+        _settings_with(settings, reuse_session=True, workers=1), lambda _s: nullcontext(Spy())
+    )
+    assert seen[0][0] == "standard_user"
+
+
+def test_results_store_impact_likelihood_and_zone_from_history(settings):
+    first = execute_run(settings, factory(FakeRunner(fail={"SD-POS-04"})))
+    r = next(x for x in first.results if x.case_key == "SD-POS-04")
+    assert (r.impact, r.likelihood, r.zone) == (3, 3, "critica")  # prioridad 1 + fallo reciente
+    ok = next(x for x in first.results if x.case_key == "SD-POS-01")
+    assert (ok.impact, ok.likelihood, ok.zone) == (3, 2, "critica")  # sin historial: Media
+
+    for _ in range(3):  # tres corridas OK seguidas: la probabilidad baja
+        last = execute_run(settings, factory(FakeRunner()))
+    stable = next(x for x in last.results if x.case_key == "SD-POS-01")
+    assert stable.likelihood == 1 and stable.zone == "vigilar"
+    stored = json.loads(settings.paths.runs_file.read_text())[-1]["results"][0]
+    assert {"impact", "likelihood", "zone"} <= set(stored)

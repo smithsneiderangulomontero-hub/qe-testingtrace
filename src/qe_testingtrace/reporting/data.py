@@ -10,6 +10,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from qe_testingtrace.domain.matrix import (
+    Zone,
+    impact_from_priority,
+    impact_from_risk_level,
+    likelihood_from_history,
+    result_key,
+    zone_for,
+)
 from qe_testingtrace.domain.models import Scenario
 from qe_testingtrace.domain.risk import compute_risk
 
@@ -17,11 +25,7 @@ UNTESTED = "UNTESTED"
 
 
 def case_key(item: Mapping[str, Any]) -> str:
-    key = str(item.get("case_key") or "").strip()
-    if key:
-        return key
-    title = str(item.get("title") or "").strip()
-    return title.split()[0] if title else f"C{item.get('case_id', '?')}"
+    return result_key(item)
 
 
 def short_title(key: str, title: str) -> str:
@@ -46,6 +50,12 @@ class CaseView:
     last: dict[str, Any] | None = None
     last_run_id: str = ""
     history: list[dict[str, Any]] = field(default_factory=list)
+    impact: int = 2
+    likelihood: int = 2
+
+    @property
+    def zone(self) -> Zone:
+        return zone_for(self.impact, self.likelihood)
 
 
 def _blank_from_scenario(sc: Scenario) -> CaseView:
@@ -59,6 +69,7 @@ def _blank_from_scenario(sc: Scenario) -> CaseView:
         risk_score=score,
         labels=list(sc.labels),
         gherkin=sc.bdd_scenario,
+        impact=impact_from_priority(sc.priority_id),
     )
 
 
@@ -68,6 +79,7 @@ def build_cases(
     """Catálogo de casos: los definidos en código (sin probar si nunca corrieron) más
     los que aparezcan en el historial. El último resultado manda sobre la definición."""
     cases: dict[str, CaseView] = {sc.case_key: _blank_from_scenario(sc) for sc in definitions}
+    defined = set(cases)
 
     for run in runs:  # runs.json está en orden cronológico
         results = run.get("results", [])
@@ -87,6 +99,10 @@ def build_cases(
                 view.labels = [str(x) for x in item["labels"]]
             if str(item.get("bdd_scenario") or "").strip():
                 view.gherkin = str(item["bdd_scenario"]).strip()
+            if item.get("impact"):
+                view.impact = int(item["impact"])
+            elif view.key not in defined:
+                view.impact = impact_from_risk_level(view.risk_level)
             view.status = status_of(item)
             view.last = item
             view.last_run_id = str(run.get("run_id", ""))
@@ -103,6 +119,7 @@ def build_cases(
 
     for view in cases.values():
         view.history.reverse()  # más reciente primero
+        view.likelihood = likelihood_from_history([h["status"] for h in view.history])
         if not view.gherkin:
             view.gherkin = f"Scenario: {view.title}"
     return sorted(cases.values(), key=lambda c: (-c.risk_score, c.key))

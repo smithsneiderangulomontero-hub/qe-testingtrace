@@ -71,6 +71,8 @@ class RunnerSettings:
     timeout_ms: int = 15_000
     max_runs: int = 500
     trace_runs: int = 0
+    workers: int = 3
+    reuse_session: bool = False
     log_max_kb: int = 1024
 
 
@@ -95,6 +97,13 @@ def _non_negative(env: Mapping[str, str], name: str, default: int) -> int:
     value = _int(env, name, default)
     if value is None or value < 0:
         raise ConfigError(f"{name} debe ser un entero >= 0")
+    return value
+
+
+def _positive(env: Mapping[str, str], name: str, default: int) -> int:
+    value = _int(env, name, default)
+    if value is None or value < 1:
+        raise ConfigError(f"{name} debe ser un entero >= 1")
     return value
 
 
@@ -146,6 +155,8 @@ def load_settings(root: Path | None = None, environ: Mapping[str, str] | None = 
         or runner_defaults.timeout_ms,
         max_runs=_int(env, "QA_MAX_RUNS", runner_defaults.max_runs) or runner_defaults.max_runs,
         trace_runs=_non_negative(env, "QA_TRACE_RUNS", runner_defaults.trace_runs),
+        workers=_positive(env, "QA_WORKERS", runner_defaults.workers),
+        reuse_session=_bool(env, "QA_REUSE_SESSION", runner_defaults.reuse_session),
         log_max_kb=_non_negative(env, "QA_LOG_MAX_KB", runner_defaults.log_max_kb)
         or runner_defaults.log_max_kb,
     )

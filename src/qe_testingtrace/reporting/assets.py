@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from qe_testingtrace.reporting.components import COVERAGE_CSS
+from qe_testingtrace.reporting.riskmatrix import RISK_MATRIX_CSS
 
 CSS = (
     """
@@ -52,9 +53,9 @@ section.card { margin-bottom: 12px; }
 .kpi-val { font-size: 1.9rem; font-weight: 800; margin: 2px 0; }
 .kpi-sub { font-size: .78rem; color: var(--muted); }
 .donut-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 12px; margin-bottom: 14px; }
-.donut-wrap { display: flex; align-items: center; gap: 12px; }
-.donut { width: 96px; height: 96px; flex-shrink: 0; transform: rotate(0deg); }
-.legend { list-style: none; margin: 0; padding: 0; font-size: .84rem; display: grid; gap: 5px; flex: 1; }
+.donut-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.donut { width: 84px; height: 84px; flex-shrink: 0; transform: rotate(0deg); }
+.legend { list-style: none; margin: 0; padding: 0; font-size: .8rem; display: grid; gap: 5px; flex: 1; min-width: 0; }
 .legend li { display: flex; align-items: center; gap: 7px; }
 .legend-pct { margin-left: auto; color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
@@ -109,6 +110,7 @@ ul.plain li { margin: 5px 0; font-size: .88rem; }
 }
 """
     + COVERAGE_CSS
+    + RISK_MATRIX_CSS
 )
 
 JS = """
@@ -121,6 +123,7 @@ JS = """
     feature: document.getElementById('f-feature'),
     kind: document.getElementById('f-kind'),
     risk: document.getElementById('f-risk'),
+    zone: document.getElementById('f-zone'),
     status: document.getElementById('f-status')
   };
 
@@ -137,6 +140,7 @@ JS = """
         (!controls.feature.value || row.dataset.feature === controls.feature.value) &&
         (!controls.kind.value || row.dataset.kind === controls.kind.value) &&
         (!controls.risk.value || row.dataset.risk === controls.risk.value) &&
+        (!controls.zone.value || row.dataset.zone === controls.zone.value) &&
         (!controls.status.value || row.dataset.status === controls.status.value);
       row.hidden = !ok;
       if (ok) shown += 1;

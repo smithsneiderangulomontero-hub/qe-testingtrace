@@ -35,6 +35,9 @@ RUN = {
             "labels": [XSS],
             "screenshot": '"><img src=x onerror=alert(1)>.png',
             "trace": XSS,
+            "impact": 3,
+            "likelihood": 3,
+            "zone": XSS,
             "steps": [{"name": XSS, "status": "FAILED", "elapsed_ms": 3}],
         }
     ],
@@ -171,3 +174,12 @@ def test_logs_page_reads_the_jsonl_file(server, paths):
     only = get(server + "/logs?run=r1&level=warn").read().decode()
     assert "case.end" in only and "run.start" not in only
     assert get(server + "/artifacts/events.jsonl").status == 404  # el JSONL no se sirve crudo
+
+
+def test_risk_matrix_is_shown_in_overview_and_run_detail():
+    overview = render_route("/", [RUN], DEFINITIONS).body
+    assert "rmx-grid" in overview and "Quality gate" in overview
+    run = render_route(f"/runs/{quote(XSS, safe='')}", [RUN], DEFINITIONS).body
+    assert "rmx-grid" in run and "NO-GO" in run  # el caso fallido está en zona crítica
+    assert "Zona" in render_route("/cases", [RUN], DEFINITIONS).body
+    assert "rmx-grid" in render_executive_report(RUN)

@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from playwright.sync_api import Page
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from qe_testingtrace.domain.models import ExpectedMode, Scenario, Status, StepResult
 
@@ -42,8 +43,10 @@ class CheckFailed(Exception):
 class StepRecorder:
     """Acumula los pasos ejecutados, con su estado y duración."""
 
-    def __init__(self) -> None:
+    def __init__(self, session_restored: bool = False) -> None:
         self.steps: list[StepResult] = []
+        # True si el contexto del navegador ya trae la sesión guardada (sin login manual).
+        self.session_restored = session_restored
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
@@ -53,6 +56,10 @@ class StepRecorder:
         except Exception:
             self._add(name, Status.FAILED, started)
             raise
+        self._add(name, Status.PASSED, started)
+
+    def passed(self, name: str, started: float) -> None:
+        """Registra un paso correcto cuyo cronómetro empezó en ``started``."""
         self._add(name, Status.PASSED, started)
 
     def _add(self, name: str, status: Status, started: float) -> None:
@@ -74,6 +81,18 @@ def _submit_login(page: Page, user: str, password: str) -> None:
 
 
 def _login(page: Page, scenario: Scenario, origin: str, rec: StepRecorder) -> None:
+    if rec.session_restored:
+        started = time.perf_counter()
+        try:
+            page.goto(f"{origin}/inventory.html", wait_until="domcontentloaded")
+            page.locator(SEL_PRODUCT).first.wait_for(state="visible", timeout=5_000)
+        except PlaywrightTimeout:
+            pass  # sesión inválida o caducada: se hace el login normal
+        else:
+            rec.passed(
+                f"Given the user is logged in as '{scenario.username}' (saved session)", started
+            )
+            return
     _open_login(page, origin, rec)
     with rec.step(f"And the user is logged in as '{scenario.username}'"):
         _submit_login(page, scenario.username, scenario.password)
@@ -222,6 +241,18 @@ def logout(page: Page, scenario: Scenario, origin: str, rec: StepRecorder) -> st
             raise CheckFailed(f"La sesión sigue activa en {page.url}.")
     return f"Sesión cerrada; formulario de login visible en {page.url}."
 
+
+# Flujos que parten de una sesión iniciada con el usuario válido.
+AUTHENTICATED_FLOWS = frozenset(
+    {
+        "inventory_listing",
+        "sort_price_asc",
+        "add_to_cart",
+        "checkout_complete",
+        "checkout_missing_info",
+        "logout",
+    }
+)
 
 FLOWS: dict[str, Flow] = {
     "login": login,

@@ -126,6 +126,7 @@ class BrowserRunner:
         self.timeout_ms = timeout_ms
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
+        self._session: tuple[str, dict[str, Any]] | None = None
 
     def __enter__(self) -> BrowserRunner:
         self._playwright = sync_playwright().start()
@@ -149,10 +150,17 @@ class BrowserRunner:
             if self._playwright is not None:
                 self._playwright.stop()
 
-    def _new_context(self) -> BrowserContext:
+    def session_state(self) -> tuple[str, dict[str, Any]] | None:
+        """Sesión (usuario, estado del navegador) capturada al descubrir; solo en memoria."""
+        return self._session
+
+    def use_session(self, session: tuple[str, dict[str, Any]] | None) -> None:
+        self._session = session
+
+    def _new_context(self, storage_state: dict[str, Any] | None = None) -> BrowserContext:
         if self._browser is None:
             raise RuntimeError("BrowserRunner debe usarse como context manager.")
-        context = self._browser.new_context()
+        context = self._browser.new_context(storage_state=storage_state)  # type: ignore[arg-type]
         context.set_default_timeout(self.timeout_ms)
         context.set_default_navigation_timeout(self.timeout_ms * 2)
         return context
@@ -200,6 +208,9 @@ class BrowserRunner:
                 )
                 return found
 
+            # Se captura justo tras el login, antes de tocar el carrito (el carrito vive en
+            # localStorage y contaminaría los casos que parten de un carrito vacío).
+            self._session = (username, dict(context.storage_state()))
             if _present(page, flows.SEL_PRODUCT):
                 found.append("inventory")
             if _present(page, flows.SEL_SORT):
@@ -232,13 +243,18 @@ class BrowserRunner:
         if flow is None:
             return Outcome(False, f"Flujo desconocido: '{scenario.flow}'.")
 
-        context = self._new_context()
+        restore = (
+            self._session is not None
+            and scenario.flow in flows.AUTHENTICATED_FLOWS
+            and scenario.username == self._session[0]
+        )
+        context = self._new_context(self._session[1] if restore and self._session else None)
         if trace_dir is not None:
             context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
         signals: list[dict[str, str]] = []
         _attach_signal_listeners(page, signals)
-        recorder = flows.StepRecorder()
+        recorder = flows.StepRecorder(session_restored=restore)
         try:
             try:
                 detail = flow(page, scenario, self.origin, recorder)

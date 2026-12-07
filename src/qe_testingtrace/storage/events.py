@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ class EventLog:
         self.run_id = run_id
         self.max_bytes = max_bytes
         self._warned = False
+        self._lock = threading.Lock()
 
     @property
     def _rotated(self) -> Path:
@@ -48,11 +50,12 @@ class EventLog:
         }
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), default=str)
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            if self.path.exists() and self.path.stat().st_size >= self.max_bytes:
-                os.replace(self.path, self._rotated)
-            with self.path.open("a", encoding="utf-8") as handle:
-                handle.write(line + "\n")
+            with self._lock:  # varios workers pueden emitir a la vez
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                if self.path.exists() and self.path.stat().st_size >= self.max_bytes:
+                    os.replace(self.path, self._rotated)
+                with self.path.open("a", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
         except OSError:
             if not self._warned:
                 self._warned = True

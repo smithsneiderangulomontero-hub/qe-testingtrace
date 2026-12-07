@@ -9,6 +9,7 @@ def test_defaults(tmp_path):
     assert s.runner.headless is True
     assert s.runner.trace_runs == 0  # trazas pesadas desactivadas por defecto
     assert s.runner.log_max_kb == 1024
+    assert s.runner.workers == 3 and s.runner.reuse_session is False
     assert s.paths.events_log == tmp_path / "artifacts" / "events.jsonl"
     assert s.paths.artifacts == tmp_path / "artifacts"
 
@@ -25,6 +26,9 @@ def test_password_not_in_repr(tmp_path):
         {"BASE_URL": "http://example.com"},
         {"QA_TIMEOUT_MS": "abc"},
         {"QA_HEADLESS": "maybe"},
+        {"QA_WORKERS": "0"},
+        {"QA_WORKERS": "x"},
+        {"QA_REUSE_SESSION": "quizas"},
     ],
 )
 def test_invalid_values_rejected(tmp_path, env):
@@ -44,3 +48,8 @@ def test_dotenv_is_read_and_env_wins(tmp_path, monkeypatch):
     s = load_settings(tmp_path)
     assert s.target.valid_user == "from_file"
     assert s.runner.max_runs == 9
+
+
+def test_workers_and_session_flags_are_read(tmp_path):
+    s = load_settings(tmp_path, environ={"QA_WORKERS": "5", "QA_REUSE_SESSION": "true"})
+    assert s.runner.workers == 5 and s.runner.reuse_session is True

@@ -25,7 +25,7 @@ Equivalente sin instalar el script: `python -m qe_testingtrace run`.
 
 1. **Inspecciona** `BASE_URL` con Playwright: formulario de login y, con una sesión válida, las capacidades reales del sitio (`login`, `inventory`, `sort`, `cart`, `checkout`, `logout`).
 2. **Genera los casos** BDD/Gherkin *happy path* y *unhappy path* solo para las capacidades descubiertas; las demás se registran como omitidas.
-3. **Prioriza por riesgo** y ejecuta cada caso en un contexto de navegador aislado.
+3. **Prioriza por riesgo** y ejecuta los casos en paralelo (`QA_WORKERS`), cada uno en un contexto de navegador aislado; los de mayor riesgo arrancan primero.
 4. **Mide la cobertura basada en riesgo** y genera el **informe ejecutivo**.
 5. **Registra la observabilidad** en un log JSON Lines ligero (eventos, pasos y señales del navegador) que TestSmeil muestra en **Logs**.
 
@@ -37,6 +37,30 @@ Equivalente sin instalar el script: `python -m qe_testingtrace run`.
 | cart | SD-POS-03 añadir al carrito | |
 | checkout | SD-POS-04 compra completa | SD-NEG-06 checkout sin datos |
 | logout | SD-POS-05 cierre de sesión | |
+
+## Rendimiento
+
+Medido contra saucedemo.com con los 12 casos (8 núcleos), mediana de 3 corridas:
+
+| Configuración | Tiempo |
+|---|---|
+| Secuencial (`QA_WORKERS=1`) | ~7,5 s |
+| 2 workers | ~5,3 s |
+| **3 workers (por defecto)** | **~4,0 s** |
+| 4 workers | ~3,8 s |
+
+Más de 4 workers no mejora: el tiempo fijo (arrancar el navegador, inspeccionar y descubrir) domina. Playwright síncrono no es seguro entre hilos, así que cada worker abre su propio navegador (~150 MB cada uno). `QA_REUSE_SESSION=true` ahorra solo ~0,1 s en total, por eso está desactivado por defecto.
+
+## Matriz de riesgo y quality gate
+
+El riesgo se muestra como una matriz 3×3 de **Impacto × Probabilidad de fallo** (Overview, detalle de cada run e informe ejecutivo):
+
+- **Impacto:** prioridad de negocio del caso (1 → Alto, 2 → Medio, 3 → Bajo).
+- **Probabilidad:** historial reciente del caso (últimas 10 ejecuciones). Último resultado fallido o ≥ 30 % de fallos → Alta; algún fallo → Media; sin datos → Media; ≥ 3 ejecuciones seguidas correctas → Baja.
+- **Zona** (producto de ambos): `critica` (≥ 6), `vigilar` (3–4), `bajo` (≤ 2). Cada zona sugiere una estrategia: crítica = ejecutar en cada cambio y bloquear el release si falla; vigilar = en cada release o nightly; bajo = muestreo.
+- **Quality gate:** `GO` si no hay fallos en zona crítica, `NO-GO` si hay alguno, `PENDIENTE` si hay casos críticos sin ejecutar.
+
+La puntuación 1–100 sigue decidiendo el **orden de ejecución**; la matriz es la vista de gestión. La tabla de **Test Cases** permite filtrar por zona.
 
 ## Cobertura basada en riesgo
 
@@ -113,6 +137,8 @@ El riesgo combina riesgo base, prioridad, contexto (`login`, `locked`) y la **ra
 | `QA_HEADLESS`                                               | `true`                      | Navegador sin interfaz                            |
 | `QA_TIMEOUT_MS`                                             | `15000`                     | Timeout por acción                                |
 | `QA_MAX_RUNS`                                               | `500`                       | Ejecuciones conservadas en `runs.json`            |
+| `QA_WORKERS` | `3` | Casos en paralelo (un navegador por worker). `1` = secuencial |
+| `QA_REUSE_SESSION` | `false` | Reutiliza la sesión iniciada en el descubrimiento en los casos autenticados (solo en memoria) |
 | `QA_TRACE_RUNS` | `0` | Trazas pesadas de Playwright: 0 = desactivadas; N = conserva las N últimas ejecuciones |
 | `QA_LOG_MAX_KB` | `1024` | Tamaño máximo de `events.jsonl` antes de rotar (se conserva un archivo anterior) |
 | `QA_HOME`                                                   | directorio actual           | Raíz de `artifacts/` y `docs/`                    |
