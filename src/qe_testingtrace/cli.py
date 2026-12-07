@@ -32,7 +32,7 @@ def _build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--headed", action="store_true", help="Muestra el navegador.")
     mode.add_argument("--headless", action="store_true", help="Fuerza modo sin interfaz.")
 
-    serve = sub.add_parser("serve", help="Levanta el visor web de trazabilidad.")
+    serve = sub.add_parser("serve", help="Levanta TestSmeil, la consola web local.")
     serve.add_argument("--host", default="127.0.0.1", help="Por defecto solo loopback.")
     serve.add_argument("--port", type=int, default=8765)
     return parser
@@ -53,13 +53,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_ERROR
 
     if args.command == "serve":
+        from qe_testingtrace.domain.scenarios import build_scenarios
         from qe_testingtrace.web.server import serve
 
+        definitions = build_scenarios(
+            {"url": settings.target.url, "capabilities": {}},
+            valid_user=settings.target.valid_user,
+            locked_user=settings.target.locked_user,
+            password=settings.target.password,
+        )
         serve(
             settings.paths,
             host=args.host,
             port=args.port,
             max_runs=settings.runner.max_runs,
+            definitions=definitions,
         )
         return EXIT_OK
 

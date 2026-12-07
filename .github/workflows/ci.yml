@@ -1,8 +1,9 @@
 name: CI
 
+# Solo se ejecuta cuando el código llega a main (merge de un PR); no en pushes a ramas de trabajo.
 on:
   push:
-  pull_request:
+    branches: [main]
 
 permissions:
   contents: read

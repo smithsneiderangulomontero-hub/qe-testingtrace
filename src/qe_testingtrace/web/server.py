@@ -1,23 +1,29 @@
-"""Consola web local de solo lectura (QA Trace Console)."""
+"""Servidor local de TestSmeil: consola web de solo lectura sobre el historial QA."""
 
 from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
-from qe_testingtrace.reporting.dashboard import render_dashboard
+from qe_testingtrace import APP_NAME
+from qe_testingtrace.domain.models import Scenario
+from qe_testingtrace.reporting.assets import CSS, JS
+from qe_testingtrace.reporting.testsmeil import render_route
 from qe_testingtrace.settings import Paths
+from qe_testingtrace.storage.events import EventLog
 from qe_testingtrace.storage.runs import RunStore
 
 log = logging.getLogger(__name__)
 
 SECURITY_HEADERS = {
+    # Sin scripts en línea: JS y CSS se sirven como archivos propios (/static/...).
     "Content-Security-Policy": (
-        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
-        "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
+        "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; connect-src 'self'; base-uri 'none'; "
         "form-action 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -26,6 +32,10 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 _LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
+_STATIC = {
+    "/static/testsmeil.css": (CSS, "text/css; charset=utf-8"),
+    "/static/testsmeil.js": (JS, "text/javascript; charset=utf-8"),
+}
 
 
 def artifacts_version(paths: Paths) -> str:
@@ -40,12 +50,16 @@ def artifacts_version(paths: Paths) -> str:
 
 
 def make_handler(
-    paths: Paths, max_runs: int, allowed_hosts: frozenset[str]
+    paths: Paths,
+    max_runs: int,
+    allowed_hosts: frozenset[str],
+    definitions: Sequence[Scenario] = (),
 ) -> type[BaseHTTPRequestHandler]:
     store = RunStore(paths.runs_file, max_runs)
+    event_log = EventLog(paths.events_log)
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "QATraceConsole"
+        server_version = APP_NAME
         sys_version = ""
 
         def _send(self, status: int, body: bytes, ctype: str, *, cache: str = "no-store") -> None:
@@ -59,8 +73,8 @@ def make_handler(
             if self.command != "HEAD":
                 self.wfile.write(body)
 
-        def _not_found(self) -> None:
-            self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain; charset=utf-8")
+        def _text(self, status: int, message: str) -> None:
+            self._send(status, message.encode(), "text/plain; charset=utf-8")
 
         def _host_allowed(self) -> bool:
             host = (self.headers.get("Host") or "").lower()
@@ -71,37 +85,45 @@ def make_handler(
 
         def do_GET(self) -> None:
             if not self._host_allowed():
-                self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain; charset=utf-8")
+                self._text(HTTPStatus.FORBIDDEN, "Forbidden")
                 return
 
-            path = unquote(urlsplit(self.path).path)
+            raw_path = urlsplit(self.path).path
 
-            if path == "/api/version":
+            if raw_path == "/api/version":
                 body = json.dumps({"version": artifacts_version(paths)}).encode()
                 self._send(HTTPStatus.OK, body, "application/json; charset=utf-8")
-            elif path in ("/", "/index.html"):
-                html_body = render_dashboard(store.load()).encode("utf-8")
-                self._send(HTTPStatus.OK, html_body, "text/html; charset=utf-8")
-            elif path.startswith("/artifacts/"):
-                self._serve_screenshot(path.removeprefix("/artifacts/"))
+            elif raw_path in _STATIC:
+                content, ctype = _STATIC[raw_path]
+                self._send(HTTPStatus.OK, content.encode("utf-8"), ctype, cache="no-cache")
+            elif raw_path.startswith("/artifacts/"):
+                self._serve_screenshot(unquote(raw_path.removeprefix("/artifacts/")))
             else:
-                self._not_found()
+                query = dict(parse_qsl(urlsplit(self.path).query)[:8])
+                page = render_route(
+                    raw_path,
+                    store.load(),
+                    definitions,
+                    events=lambda run_id: event_log.read(run_id),
+                    query=query,
+                )
+                if page is None:
+                    self._text(HTTPStatus.NOT_FOUND, "Not found")
+                else:
+                    self._send(page.status, page.body.encode("utf-8"), "text/html; charset=utf-8")
 
         def _serve_screenshot(self, name: str) -> None:
             # Solo capturas PNG directamente dentro de artifacts/ (sin subrutas ni otros tipos).
             if "/" in name or "\\" in name or not name.lower().endswith(".png"):
-                self._not_found()
+                self._text(HTTPStatus.NOT_FOUND, "Not found")
                 return
             base = paths.artifacts.resolve()
             file_path = (base / name).resolve()
             if file_path.parent != base or not file_path.is_file():
-                self._not_found()
+                self._text(HTTPStatus.NOT_FOUND, "Not found")
                 return
             self._send(
-                HTTPStatus.OK,
-                file_path.read_bytes(),
-                "image/png",
-                cache="private, max-age=3600",
+                HTTPStatus.OK, file_path.read_bytes(), "image/png", cache="private, max-age=3600"
             )
 
         def log_message(self, format: str, *args: object) -> None:
@@ -111,7 +133,12 @@ def make_handler(
 
 
 def create_server(
-    paths: Paths, *, host: str = "127.0.0.1", port: int = 8765, max_runs: int = 500
+    paths: Paths,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    max_runs: int = 500,
+    definitions: Sequence[Scenario] = (),
 ) -> ThreadingHTTPServer:
     paths.artifacts.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer((host, port), BaseHTTPRequestHandler)
@@ -119,21 +146,30 @@ def create_server(
     hosts = {f"{name}:{bound_port}" for name in _LOOPBACK}
     if host not in _LOOPBACK:
         hosts.add(f"{host.lower()}:{bound_port}")
-    server.RequestHandlerClass = make_handler(paths, max_runs, frozenset(hosts))
+    server.RequestHandlerClass = make_handler(paths, max_runs, frozenset(hosts), definitions)
     server.daemon_threads = True
     return server
 
 
-def serve(paths: Paths, *, host: str, port: int, max_runs: int) -> None:
+def serve(
+    paths: Paths,
+    *,
+    host: str,
+    port: int,
+    max_runs: int,
+    definitions: Sequence[Scenario] = (),
+) -> None:
     if host not in _LOOPBACK:
         log.warning(
-            "Escuchando en %s: la consola expone resultados sin autenticación. "
-            "Úsala solo en redes de confianza.",
+            "Escuchando en %s: %s expone resultados sin autenticación. "
+            "Úsalo solo en redes de confianza.",
             host,
+            APP_NAME,
         )
-    server = create_server(paths, host=host, port=port, max_runs=max_runs)
+    server = create_server(paths, host=host, port=port, max_runs=max_runs, definitions=definitions)
     log.info(
-        "QA Trace Console activo en http://%s:%d (Ctrl+C para detener)",
+        "%s activo en http://%s:%d (Ctrl+C para detener)",
+        APP_NAME,
         host,
         server.server_address[1],
     )

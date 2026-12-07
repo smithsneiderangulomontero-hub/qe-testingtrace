@@ -7,6 +7,9 @@ def test_defaults(tmp_path):
     s = load_settings(tmp_path, environ={})
     assert s.target.url == "https://www.saucedemo.com"
     assert s.runner.headless is True
+    assert s.runner.trace_runs == 0  # trazas pesadas desactivadas por defecto
+    assert s.runner.log_max_kb == 1024
+    assert s.paths.events_log == tmp_path / "artifacts" / "events.jsonl"
     assert s.paths.artifacts == tmp_path / "artifacts"
 
 

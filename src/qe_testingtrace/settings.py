@@ -37,6 +37,14 @@ class Paths:
         return self.root / "docs"
 
     @property
+    def traces(self) -> Path:
+        return self.artifacts / "traces"
+
+    @property
+    def events_log(self) -> Path:
+        return self.artifacts / "events.jsonl"
+
+    @property
     def runs_file(self) -> Path:
         return self.artifacts / "runs.json"
 
@@ -62,6 +70,8 @@ class RunnerSettings:
     headless: bool = True
     timeout_ms: int = 15_000
     max_runs: int = 500
+    trace_runs: int = 0
+    log_max_kb: int = 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +89,13 @@ def _int(env: Mapping[str, str], name: str, default: int | None) -> int | None:
         return int(raw)
     except ValueError:
         raise ConfigError(f"{name} debe ser un entero, recibido {raw!r}") from None
+
+
+def _non_negative(env: Mapping[str, str], name: str, default: int) -> int:
+    value = _int(env, name, default)
+    if value is None or value < 0:
+        raise ConfigError(f"{name} debe ser un entero >= 0")
+    return value
 
 
 def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
@@ -128,6 +145,9 @@ def load_settings(root: Path | None = None, environ: Mapping[str, str] | None = 
         timeout_ms=_int(env, "QA_TIMEOUT_MS", runner_defaults.timeout_ms)
         or runner_defaults.timeout_ms,
         max_runs=_int(env, "QA_MAX_RUNS", runner_defaults.max_runs) or runner_defaults.max_runs,
+        trace_runs=_non_negative(env, "QA_TRACE_RUNS", runner_defaults.trace_runs),
+        log_max_kb=_non_negative(env, "QA_LOG_MAX_KB", runner_defaults.log_max_kb)
+        or runner_defaults.log_max_kb,
     )
 
     return Settings(paths=Paths(root), target=target, runner=runner)

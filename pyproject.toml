@@ -1,6 +1,6 @@
 [project]
 name = "qe-testingtrace"
-version = "0.2.0"
+version = "0.4.0"
 description = "Runner QA con Playwright, pruebas basadas en riesgo y visor web local de trazabilidad"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -38,7 +38,7 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 "src/qe_testingtrace/reporting/*" = ["S608"]
 # Credenciales del sitio demo público y selectores CSS (falsos positivos)
 "src/qe_testingtrace/domain/scenarios.py" = ["S105", "S106"]
-"src/qe_testingtrace/runner/browser.py" = ["S105"]
+"src/qe_testingtrace/runner/flows.py" = ["S105"]
 
 [tool.mypy]
 python_version = "3.11"

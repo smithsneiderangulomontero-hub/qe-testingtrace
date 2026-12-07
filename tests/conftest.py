@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from qe_testingtrace.domain.models import RiskLevel, ScenarioResult, Status
+from qe_testingtrace.domain.models import Kind, RiskLevel, ScenarioResult, Status
 from qe_testingtrace.settings import Paths, RunnerSettings, Settings, TargetSettings
 
 
@@ -25,6 +25,8 @@ def make_result(
         case_id=1,
         case_key=key,
         title=title,
+        feature="login",
+        kind=Kind.HAPPY,
         status=status,
         elapsed="1s",
         elapsed_seconds=1.0,

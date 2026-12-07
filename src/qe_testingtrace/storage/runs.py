@@ -39,6 +39,24 @@ class RunStore:
             runs = runs[-self.max_runs :]
         atomic_write_text(self.path, json.dumps(runs, indent=2, ensure_ascii=False))
 
+    def drop_traces(self, run_ids: set[str]) -> int:
+        """Quita la referencia a la traza de los runs indicados (el archivo ya no existe)."""
+        if not run_ids:
+            return 0
+        runs = self.load()
+        changed = 0
+        for run in runs:
+            if str(run.get("run_id", "")) not in run_ids:
+                continue
+            results = run.get("results", [])
+            for item in results if isinstance(results, list) else []:
+                if isinstance(item, dict) and item.get("trace"):
+                    item["trace"] = None
+                    changed += 1
+        if changed:
+            atomic_write_text(self.path, json.dumps(runs, indent=2, ensure_ascii=False))
+        return changed
+
     def latest(self) -> dict[str, Any] | None:
         runs = self.load()
         return runs[-1] if runs else None

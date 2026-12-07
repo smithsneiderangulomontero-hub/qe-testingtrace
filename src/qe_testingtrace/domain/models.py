@@ -23,6 +23,11 @@ class ExpectedMode(StrEnum):
     ERROR_CONTAINS = "error_contains"
 
 
+class Kind(StrEnum):
+    HAPPY = "happypath"
+    UNHAPPY = "unhappypath"
+
+
 def format_elapsed(seconds: float) -> str:
     """Formatea segundos como ``12s`` / ``1m 5s``."""
     total_sec = max(1, round(seconds))
@@ -43,18 +48,40 @@ def default_gherkin(title: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Scenario:
-    """Escenario BDD ejecutable. La contraseña nunca aparece en ``repr``."""
+    """Escenario BDD ejecutable. La contraseña nunca aparece en ``repr``.
+
+    ``feature`` es la capacidad del sitio que cubre (login, cart, checkout...) y
+    ``flow`` el nombre del flujo de navegador que lo ejecuta.
+    """
 
     case_key: str
     title: str
+    feature: str
+    flow: str
     priority_id: int
     base_risk: int
     labels: tuple[str, ...]
     username: str
     password: str = field(repr=False)
-    expected_mode: ExpectedMode
     bdd_scenario: str
+    expected_mode: ExpectedMode = ExpectedMode.SUCCESS_INVENTORY
     expected_substring: str = ""
+
+    @property
+    def kind(self) -> Kind:
+        return Kind.HAPPY if Kind.HAPPY.value in self.labels else Kind.UNHAPPY
+
+
+@dataclass(frozen=True, slots=True)
+class StepResult:
+    """Un paso Gherkin ejecutado: forma la traza legible de un caso."""
+
+    name: str
+    status: Status
+    elapsed_ms: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "status": self.status.value, "elapsed_ms": self.elapsed_ms}
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +89,8 @@ class ScenarioResult:
     case_id: int
     case_key: str
     title: str
+    feature: str
+    kind: Kind
     status: Status
     elapsed: str
     elapsed_seconds: float
@@ -72,6 +101,9 @@ class ScenarioResult:
     risk_score: int
     bdd_scenario: str
     screenshot: str | None = None
+    trace: str | None = None
+    steps: tuple[StepResult, ...] = ()
+    signals: tuple[dict[str, str], ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -82,6 +114,8 @@ class ScenarioResult:
             "case_id": self.case_id,
             "case_key": self.case_key,
             "title": self.title,
+            "feature": self.feature,
+            "kind": self.kind.value,
             "status": self.status.value,
             "elapsed": self.elapsed,
             "elapsed_seconds": round(self.elapsed_seconds, 3),
@@ -92,6 +126,9 @@ class ScenarioResult:
             "risk_score": self.risk_score,
             "bdd_scenario": self.bdd_scenario,
             "screenshot": self.screenshot,
+            "trace": self.trace,
+            "steps": [s.to_dict() for s in self.steps],
+            "signals": [dict(s) for s in self.signals],
         }
 
 
@@ -104,6 +141,8 @@ class RunRecord:
     total_elapsed: str
     learned_rules_added: int
     results: tuple[ScenarioResult, ...]
+    discovered_features: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
 
     @property
     def passed(self) -> int:
@@ -121,6 +160,8 @@ class RunRecord:
             "timestamp": self.timestamp,
             "total_elapsed": self.total_elapsed,
             "learned_rules_added": self.learned_rules_added,
+            "discovered_features": list(self.discovered_features),
+            "skipped": list(self.skipped),
             "summary": {
                 "total": len(self.results),
                 "passed": self.passed,

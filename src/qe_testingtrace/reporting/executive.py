@@ -6,6 +6,16 @@ import html
 from pathlib import Path
 from typing import Any
 
+from qe_testingtrace.domain.coverage import compute_coverage
+from qe_testingtrace.reporting.components import (
+    COVERAGE_CSS,
+    coverage_inputs,
+    kind_chip,
+    render_coverage,
+    render_steps,
+    render_trace_hint,
+)
+
 
 def render_executive_report(run_record: dict[str, Any]) -> str:
     run_id = html.escape(str(run_record.get("run_id", "")))
@@ -77,7 +87,9 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
             rows.append(
                 "<tr>"
                 f'<td class="mono">C{case_id}</td>'
-                f'<td><div class="case-name">{title}</div>{labels_text}{accordion_html}</td>'
+                f'<td><div class="case-name">{title}</div>'
+                f"{kind_chip(item.get('kind'))}{labels_text}{accordion_html}"
+                f"{render_steps(item.get('steps'))}{render_trace_hint(item.get('trace'))}</td>"
                 f'<td><span class="risk-tag {risk_class}">{risk_level} ({risk_score})</span></td>'
                 f'<td><span class="badge {badge_class}">{status}</span></td>'
                 f'<td class="mono">{elapsed}</td>'
@@ -85,6 +97,13 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
                 f"<td>{evidence_cell}</td>"
                 "</tr>"
             )
+
+    cov_items, discovered = coverage_inputs(run_record)
+    skipped_raw = run_record.get("skipped", [])
+    coverage_html = render_coverage(
+        compute_coverage(cov_items, discovered),
+        skipped=[str(s) for s in skipped_raw] if isinstance(skipped_raw, list) else [],
+    )
 
     table_rows = (
         "".join(rows)
@@ -300,6 +319,7 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
     .ev-link:hover {{ text-decoration: underline; }}
     .muted {{ color: var(--muted); }}
     .empty-row {{ text-align: center; color: var(--muted); padding: 20px; }}
+{COVERAGE_CSS}
   </style>
 </head>
 <body>
@@ -337,6 +357,8 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
       <strong>Reglas aprendidas añadidas:</strong> <code>+{learned_count}</code> en <code>docs/business_rules.md</code> ·
       <strong>Nota:</strong> Este informe contiene exclusivamente la última ejecución.
     </section>
+
+    {coverage_html}
 
     <div class="table-wrap">
       <table>
