@@ -16,6 +16,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from qe_testingtrace.domain.models import Scenario, StepResult
+from qe_testingtrace.pages import Ui
 from qe_testingtrace.runner import flows
 
 log = logging.getLogger(__name__)
@@ -95,15 +96,6 @@ def _field_blob(field_: dict[str, str]) -> str:
 
 def _safe_name(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "_", value)
-
-
-def _present(page: Page, selector: str, timeout_ms: int = 3_000) -> bool:
-    """True si el elemento existe en el DOM; espera hasta ``timeout_ms`` a que se pinte."""
-    try:
-        page.locator(selector).first.wait_for(state="attached", timeout=timeout_ms)
-    except PlaywrightTimeout:
-        return False
-    return True
 
 
 def _strip_query(url: str) -> str:
@@ -227,12 +219,11 @@ class BrowserRunner:
         context = self._new_context()
         try:
             page = context.new_page()
-            page.goto(self.origin, wait_until="domcontentloaded")
-            page.locator(flows.SEL_USER).fill(username)
-            page.locator(flows.SEL_PASSWORD).fill(password)
-            page.locator(flows.SEL_SUBMIT).click()
+            ui = Ui(page, self.origin)
+            ui.login.open()
+            ui.login.submit(username, password)
             try:
-                page.wait_for_url("**/inventory.html")
+                ui.inventory.wait_for_page()
             except PlaywrightTimeout:
                 log.warning(
                     "Descubrimiento: el login con el usuario válido no accedió al inventario."
@@ -242,19 +233,19 @@ class BrowserRunner:
             # Se captura justo tras el login, antes de tocar el carrito (el carrito vive en
             # localStorage y contaminaría los casos que parten de un carrito vacío).
             self._session = (username, dict(context.storage_state()))
-            if _present(page, flows.SEL_PRODUCT):
+            if ui.inventory.products.has_items():
                 found.append("inventory")
-            if _present(page, flows.SEL_SORT):
+            if ui.inventory.has_sort():
                 found.append("sort")
-            if _present(page, flows.SEL_CART) and _present(page, flows.SEL_ADD):
+            if ui.header.has_cart_link() and ui.inventory.products.has_add_buttons():
                 found.append("cart")
-                page.locator(flows.SEL_ADD).first.click()
-                page.locator(flows.SEL_CART).click()
-                page.wait_for_url("**/cart.html")
-                if _present(page, flows.SEL_CHECKOUT):
+                ui.inventory.add_first_product()
+                ui.header.open_cart()
+                ui.cart.wait_for_page()
+                if ui.cart.has_checkout():
                     found.append("checkout")
                 page.go_back(wait_until="domcontentloaded")
-            if _present(page, flows.SEL_MENU):
+            if ui.header.has_menu():
                 found.append("logout")
         except PlaywrightError as exc:
             log.warning("Descubrimiento interrumpido: %s", _first_line(exc))
@@ -286,9 +277,10 @@ class BrowserRunner:
         signals: list[dict[str, str]] = []
         _attach_signal_listeners(page, signals)
         recorder = flows.StepRecorder(session_restored=restore)
+        ui = Ui(page, self.origin)
         try:
             try:
-                detail = flow(page, scenario, self.origin, recorder)
+                detail = flow(ui, scenario, recorder)
                 passed = True
             except flows.CheckFailed as exc:
                 passed, detail = False, str(exc)

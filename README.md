@@ -172,7 +172,9 @@ Para auditoría basta con conservar una copia de `latest_executive_report.html` 
 ```
 src/qe_testingtrace/
 ├── domain/      Modelos, riesgo, cobertura y catálogo de escenarios (puro, sin I/O)
-├── runner/      browser.py (Playwright, descubrimiento, trazas) · flows.py (un flujo por escenario) · service.py (corrida)
+├── pages/       Page Objects: selectores y acciones por pantalla (login, inventory, cart, checkout) y `Ui`
+├── components/  Piezas reutilizables entre páginas (Header, ProductList)
+├── runner/      browser.py (Playwright, descubrimiento, capturas, trazas) · flows.py (pasos Gherkin y aserciones) · service.py (corrida)
 ├── storage/     runs.json (atómico, con retención) · events.jsonl (observabilidad) · business_rules.md
 ├── reporting/   TestSmeil (páginas, gráficos, assets) + informe ejecutivo + componentes de cobertura/traza
 ├── web/         Servidor local de solo lectura con cabeceras de seguridad
@@ -180,7 +182,30 @@ src/qe_testingtrace/
 └── cli.py       Comandos `run` y `serve`
 ```
 
-Para añadir un caso: declara el `Scenario` en `domain/scenarios.py` y, si necesita un flujo nuevo, regístralo en `FLOWS` (`runner/flows.py`).
+### Patrón Page Object (POM)
+
+La capa de UI está separada en tres responsabilidades:
+
+| Capa                                     | Dónde                   | Responsabilidad                                                                                                                                                                   |
+| ---------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dónde está cada elemento y cómo se opera | `pages/`, `components/` | Selectores, acciones (`login()`, `add_first_product()`) y estados (`cart_badge_text()`). **Sin aserciones de negocio** y sin importar `Scenario`, `StepRecorder` ni `CheckFailed` |
+| Qué se verifica y cómo se narra          | `runner/flows.py`       | Pasos Gherkin, aserciones (`CheckFailed`) y detalle del resultado. **Sin selectores**: recibe un `Ui` (`ui.login`, `ui.inventory`, `ui.cart`, `ui.checkout`, `ui.header`)         |
+| Qué casos existen                        | `domain/scenarios.py`   | Catálogo con Gherkin, riesgo y prioridad                                                                                                                                          |
+
+Convenciones:
+
+- Las acciones que cambian de pantalla devuelven la siguiente página (`LoginPage.login()` devuelve `InventoryPage`).
+- `login_as(ui, scenario, rec)` es la tarea reutilizable de login y aprovecha la sesión guardada si existe.
+- El descubrimiento de capacidades (`browser.discover_features`) también usa las páginas.
+- Los textos de los pasos Gherkin y del detalle no se modifican, para que el historial y el informe sigan siendo comparables.
+
+### Para añadir un caso
+
+1. Declara el `Scenario` en `domain/scenarios.py` (Gherkin, riesgo, prioridad y el nombre del flujo).
+2. Si el flujo ya existe en `FLOWS`, no hay nada más que hacer.
+3. Si necesita un flujo nuevo, escribe la función en `runner/flows.py` (solo pasos y aserciones) y regístrala en `FLOWS`; añádela también a `AUTHENTICATED_FLOWS` si parte de una sesión iniciada.
+4. Si hace falta un elemento o acción nuevos, añade el selector y el método a la página o componente correspondiente en `pages/` o `components/`, nunca en el flujo.
+5. Cubre la página o componente nuevo con un test en `tests/test_pages.py` (HTML falso, sin red).
 
 ## Riesgo y aprendizaje
 
