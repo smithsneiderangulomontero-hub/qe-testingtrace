@@ -43,11 +43,11 @@ settings.py configuración tipada (.env + entorno) · cli.py comandos run/serve
 
 ## Evidencias (capturas)
 
-- Cada caso (PASSED o FAILED) guarda captura: `artifacts/evidence/<run_id>/<CASO>_PASSED|FAILED.png`.
+- Cada caso (PASSED o FAILED) guarda captura: `artifacts/evidence/<run_id>/<CASO>_PASSED|FAILED.jpg` (JPEG calidad 70; los `.png` de corridas antiguas se siguen aceptando).
 - `browser._stamp_url_banner` superpone un banner arriba con **URL de prueba (sin query), caso, estado y fecha**, y luego toma la captura (el banner queda en el PNG; sirve para auditoría, también si algún día se suben a TestRail). Banner con `position:relative` (con `fixed` tapaba la cabecera) y `textContent` (nunca `innerHTML`).
-- `latest_executive_report.html` es **autocontenido**: incrusta los PNG en base64 (`_embed_png`, solo `.png` dentro de `artifacts/evidence/`, < 5 MB) con ampliación por `:target`, sin JavaScript.
+- `latest_executive_report.html` es **autocontenido**: incrusta las imágenes en base64 (`_embed_image`, solo `.jpg`/`.png` dentro de `artifacts/evidence/`, < 5 MB) con ampliación por `:target`, sin JavaScript.
 - Retención: `QA_EVIDENCE_RUNS` (def. 5; 0 = ninguna en disco). `prune_evidence` borra carpetas viejas y PNG sueltos del formato antiguo; `RunStore.drop_screenshots` quita la referencia en `runs.json`.
-- TestSmeil sirve `/evidence/<run_id>/<archivo>.png` (exactamente 2 segmentos, sin `..`, solo `.png`).
+- TestSmeil sirve `/evidence/<run_id>/<archivo>` (exactamente 2 segmentos, sin `..`, solo `.jpg`/`.png`).
 - El informe se **sobrescribe** en cada corrida; para auditoría, copiarlo antes de volver a ejecutar.
 
 ## Trampas y convenciones aprendidas
