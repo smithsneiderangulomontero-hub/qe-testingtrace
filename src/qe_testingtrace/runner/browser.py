@@ -74,17 +74,34 @@ class Outcome:
     signals: tuple[dict[str, str], ...] = field(default=())
 
 
-def _stamp_url_banner(page: Page, scenario: Scenario, passed: bool) -> None:
+def stamp_url_banner(page: Page, case_key: str, passed: bool) -> None:
     """Superpone la URL de prueba en la página; si falla, la captura se toma igualmente."""
     parts = urlsplit(page.url)
     shown = f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.netloc else page.url
     when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     status = "PASSED" if passed else "FAILED"
-    label = f"URL de prueba: {shown}  |  Caso: {scenario.case_key}  |  {status}  |  {when}"
+    label = f"URL de prueba: {shown}  |  Caso: {case_key}  |  {status}  |  {when}"
     try:
         page.evaluate(_EVIDENCE_BANNER_JS, [label])
     except PlaywrightError:
-        log.debug("No se pudo superponer la URL en la captura de %s", scenario.case_key)
+        log.debug("No se pudo superponer la URL en la captura de %s", case_key)
+
+
+def capture_evidence(page: Page, directory: Path, case_key: str, passed: bool) -> Path | None:
+    """Captura la página con el banner de URL y la guarda como ``<CASO>_<ESTADO>.jpg``.
+
+    Lo usan el runner y la capa pytest, así ambos producen la misma evidencia.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    status = "PASSED" if passed else "FAILED"
+    path = directory / f"{_safe_name(case_key)}_{status}{EVIDENCE_EXT}"
+    try:
+        stamp_url_banner(page, case_key, passed)
+        page.screenshot(path=str(path), type="jpeg", quality=EVIDENCE_JPEG_QUALITY, full_page=True)
+    except PlaywrightError:
+        log.warning("No se pudo capturar evidencia para %s", case_key)
+        return None
+    return path
 
 
 def origin_of(url: str) -> str:
@@ -316,15 +333,4 @@ class BrowserRunner:
     def _screenshot(
         page: Page, directory: Path, scenario: Scenario, passed: bool = False
     ) -> Path | None:
-        directory.mkdir(parents=True, exist_ok=True)
-        status = "PASSED" if passed else "FAILED"
-        path = directory / f"{_safe_name(scenario.case_key)}_{status}{EVIDENCE_EXT}"
-        try:
-            _stamp_url_banner(page, scenario, passed)
-            page.screenshot(
-                path=str(path), type="jpeg", quality=EVIDENCE_JPEG_QUALITY, full_page=True
-            )
-        except PlaywrightError:
-            log.warning("No se pudo capturar evidencia para %s", scenario.case_key)
-            return None
-        return path
+        return capture_evidence(page, directory, scenario.case_key, passed)

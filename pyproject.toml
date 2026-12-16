@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = ["playwright>=1.45", "python-dotenv>=1.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6", "mypy>=1.10"]
+dev = ["pytest>=8.0", "pytest-playwright>=0.5", "pytest-cov>=5.0", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
 qe-testingtrace = "qe_testingtrace.cli:main"
@@ -21,10 +21,12 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -m 'not e2e'"
+addopts = "-ra -m 'not e2e and not ui'"
 markers = [
     "e2e: requiere red y Chromium de Playwright (pytest -m e2e)",
     "browser: usa Chromium local con HTML falso, sin red",
+    "ui: tests pytest-playwright contra el sitio real, requieren red (pytest -m ui)",
+    "risk(level): riesgo del test: alto, medio o bajo (ordena la ejecución; filtra con --risk)",
 ]
 
 [tool.ruff]

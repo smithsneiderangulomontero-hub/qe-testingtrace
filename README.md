@@ -241,4 +241,17 @@ ruff check src tests && ruff format --check src tests
 mypy
 pytest                # unitarios (rápidos, sin red)
 pytest -m e2e         # corrida real de los 12 casos contra SauceDemo (requiere red y Chromium)
+pytest -m ui          # tests pytest-playwright sobre los mismos Page Objects (requiere red)
+pytest -m ui --risk alto   # solo los de riesgo alto (alto, medio o bajo)
 ```
+
+### Capa pytest-playwright (`tests/ui/`)
+
+Segunda forma de ejecutar la UI, sobre las **mismas páginas** (`pages/`, `components/`) que usa el runner:
+
+- **Fixtures** (`tests/ui/conftest.py`): `ui` (las páginas de la pestaña actual) y `logged_in` (catálogo con la sesión iniciada). El navegador y el contexto los aporta `pytest-playwright`, por lo que también valen `--headed` y `--browser`.
+- **Evidencia automática**: tras cada test se guarda `artifacts/pytest_evidence/<test>_PASSED|FAILED.jpg`, con el mismo banner de URL que el runner (comparten `capture_evidence`).
+- **Riesgo**: `@pytest.mark.risk("alto" | "medio" | "bajo")` ordena la ejecución de mayor a menor riesgo; `--risk alto` descarta los de menor riesgo.
+- Los tests con `ui` no corren en `pytest` por defecto (usan red), igual que `e2e`.
+
+Esta capa aún no alimenta `runs.json`, el informe ejecutivo ni TestSmeil: es una vía de ejecución complementaria al runner `qe-testingtrace run`.
