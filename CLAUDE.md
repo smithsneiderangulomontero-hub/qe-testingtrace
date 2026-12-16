@@ -56,7 +56,7 @@ settings.py configuración tipada (.env + entorno) · cli.py comandos run/serve
 - `.env.example` está bloqueado para las herramientas de edición (`private_files`): modificarlo con `terminal` (`printf >>`). `.env` es secreto, no se lee ni se sube.
 - Playwright síncrono **no es seguro entre hilos**: cada worker abre su propio navegador (`QA_WORKERS`, def. 3).
 - `artifacts/*` está en `.gitignore` (solo `.gitkeep` se versiona): capturas, informe y runs nunca se suben.
-- Marcadores pytest: `e2e` (red, excluido por defecto) y `browser` (Chromium local con `page.set_content`, sin red; corre en la suite normal). Tests de POM en `tests/test_pages.py`.
+- Marcadores pytest: `ui` (pytest-playwright, red, excluido por defecto), `risk(nivel)`, `e2e` (red, excluido por defecto) y `browser` (Chromium local con `page.set_content`, sin red; corre en la suite normal). Tests de POM en `tests/test_pages.py`.
 - El descubrimiento guarda la sesión **antes** de tocar el carrito (el carrito vive en localStorage y contaminaría los casos).
 - Si una herramienta de archivos falla con "parent directory doesn't exist", crear el directorio antes con `create_directory`.
 
@@ -73,4 +73,5 @@ Antes de refactorizar flujos: correr `qe-testingtrace run` y guardar por caso `s
 
 Hecho: fases 0–3 (rama, `pages/`, `components/`, `flows.py` sobre `Ui`, descubrimiento) y tests de POM; corrida real = línea base y e2e 3/3.
 Fase 4 hecha: README actualizado («Arquitectura», «Patrón Page Object», «Para añadir un caso»).
-Opcional futuro: capa `pytest-playwright` (fixtures `ui`/`logged_in`, hook de banner+captura, marcador de riesgo) sobre las mismas páginas; mover `src/` a raíz plana.
+Capa `pytest-playwright` hecha en `tests/ui/` (fixtures `ui`/`logged_in`, captura con banner vía `browser.capture_evidence`, marcador `@pytest.mark.risk` + opción `--risk` en `tests/conftest.py`). Marcador `ui` (red): `pytest -m ui`, excluido por defecto. No alimenta `runs.json` ni el informe (evidencias en `artifacts/pytest_evidence/`, fuera de la retención de `evidence/`).
+Opcional futuro: que la capa pytest registre resultados en `runs.json`/informe; mover `src/` a raíz plana.

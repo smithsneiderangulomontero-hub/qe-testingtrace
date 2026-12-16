@@ -7,6 +7,35 @@ import pytest
 from qe_testingtrace.domain.models import Kind, RiskLevel, ScenarioResult, Status
 from qe_testingtrace.settings import Paths, RunnerSettings, Settings, TargetSettings
 
+RISK_ORDER = {"alto": 0, "medio": 1, "bajo": 2}
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--risk",
+        choices=list(RISK_ORDER),
+        help="Ejecuta solo los tests con riesgo igual o mayor (@pytest.mark.risk).",
+    )
+
+
+def _risk(item: pytest.Item) -> int | None:
+    marker = item.get_closest_marker("risk")
+    return RISK_ORDER.get(str(marker.args[0]).lower()) if marker and marker.args else None
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Ordena de mayor a menor riesgo; con ``--risk`` descarta los de menor riesgo."""
+    limit = config.getoption("--risk")
+    if limit:
+        keep, drop = [], []
+        for item in items:
+            level = _risk(item)
+            (keep if level is None or level <= RISK_ORDER[limit] else drop).append(item)
+        if drop:
+            config.hook.pytest_deselected(items=drop)
+            items[:] = keep
+    items.sort(key=lambda i: RISK_ORDER["bajo"] + 1 if _risk(i) is None else _risk(i) or 0)
+
 
 @pytest.fixture
 def paths(tmp_path: Path) -> Paths:
