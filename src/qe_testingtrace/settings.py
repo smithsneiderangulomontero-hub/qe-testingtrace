@@ -41,6 +41,10 @@ class Paths:
         return self.artifacts / "traces"
 
     @property
+    def evidence(self) -> Path:
+        return self.artifacts / "evidence"
+
+    @property
     def events_log(self) -> Path:
         return self.artifacts / "events.jsonl"
 
@@ -71,6 +75,7 @@ class RunnerSettings:
     timeout_ms: int = 15_000
     max_runs: int = 500
     trace_runs: int = 0
+    evidence_runs: int = 5
     workers: int = 3
     reuse_session: bool = False
     log_max_kb: int = 1024
@@ -155,6 +160,7 @@ def load_settings(root: Path | None = None, environ: Mapping[str, str] | None = 
         or runner_defaults.timeout_ms,
         max_runs=_int(env, "QA_MAX_RUNS", runner_defaults.max_runs) or runner_defaults.max_runs,
         trace_runs=_non_negative(env, "QA_TRACE_RUNS", runner_defaults.trace_runs),
+        evidence_runs=_non_negative(env, "QA_EVIDENCE_RUNS", runner_defaults.evidence_runs),
         workers=_positive(env, "QA_WORKERS", runner_defaults.workers),
         reuse_session=_bool(env, "QA_REUSE_SESSION", runner_defaults.reuse_session),
         log_max_kb=_non_negative(env, "QA_LOG_MAX_KB", runner_defaults.log_max_kb)

@@ -99,6 +99,28 @@ def prune_traces(traces_root: Path, keep: int) -> list[str]:
     return [path.name for path in stale]
 
 
+def prune_evidence(evidence_root: Path, artifacts: Path, keep_run_ids: set[str]) -> list[str]:
+    """Conserva las capturas solo de los runs en ``keep_run_ids``.
+
+    Las capturas viven en ``evidence/<run_id>/``. También elimina las capturas sueltas del
+    formato antiguo (``artifacts/evidence_*.png`` y ``artifacts/fail_*.png``).
+    Devuelve los ``run_id`` cuya carpeta se borró.
+    """
+    removed: list[str] = []
+    if evidence_root.is_dir():
+        for path in sorted(p for p in evidence_root.iterdir() if p.is_dir()):
+            if path.name not in keep_run_ids:
+                shutil.rmtree(path, ignore_errors=True)
+                removed.append(path.name)
+        if not any(evidence_root.iterdir()):
+            evidence_root.rmdir()
+    if artifacts.is_dir():
+        for pattern in ("evidence_*.png", "fail_*.png"):
+            for legacy in artifacts.glob(pattern):
+                legacy.unlink(missing_ok=True)
+    return removed
+
+
 @dataclass(frozen=True, slots=True)
 class _Job:
     index: int
@@ -138,7 +160,7 @@ class _CaseExecutor:
             risk_score=job.score,
         )
         try:
-            outcome = runner.run_scenario(scenario, paths.artifacts, self.trace_dir)
+            outcome = runner.run_scenario(scenario, paths.evidence / self.run_id, self.trace_dir)
         except Exception as exc:  # un escenario defectuoso no debe abortar la corrida
             log.exception("Excepción inesperada en %s", scenario.case_key)
             events.emit("case.exception", "error", case_key=scenario.case_key, error=repr(exc))
@@ -147,8 +169,9 @@ class _CaseExecutor:
         detail = outcome.detail
         screenshot = None
         if outcome.screenshot is not None:
-            screenshot = outcome.screenshot.name
-            detail = f"{detail} | Evidencia: {_relative(outcome.screenshot, paths.root)}"
+            screenshot = f"{self.run_id}/{outcome.screenshot.name}"
+            if not outcome.passed:
+                detail = f"{detail} | Evidencia: {_relative(outcome.screenshot, paths.root)}"
 
         seconds = time.perf_counter() - t0
         result = ScenarioResult(
@@ -373,7 +396,9 @@ def execute_run(
     payload = record.to_dict()
     store = RunStore(paths.runs_file, settings.runner.max_runs)
     store.append(payload)
-    atomic_write_text(paths.latest_report, render_executive_report(payload))
+    atomic_write_text(
+        paths.latest_report, render_executive_report(payload, evidence_dir=paths.evidence)
+    )
     events.emit(
         "run.end",
         "info" if record.failed == 0 else "error",
@@ -383,6 +408,13 @@ def execute_run(
         ms=round((time.perf_counter() - started_perf) * 1000),
         learned_rules=learned,
     )
+    stored_ids = [str(r.get("run_id", "")) for r in store.load()]
+    keep = settings.runner.evidence_runs
+    keep_ids = set(stored_ids[-keep:]) if keep > 0 else set()
+    pruned = prune_evidence(paths.evidence, paths.artifacts, keep_ids)
+    store.drop_screenshots(keep_ids)
+    if pruned:
+        log.debug("Capturas antiguas eliminadas: %d ejecuciones.", len(pruned))
     removed = prune_traces(paths.traces, settings.runner.trace_runs)
     if removed:
         store.drop_traces(set(removed))

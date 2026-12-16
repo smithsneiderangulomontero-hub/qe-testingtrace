@@ -20,6 +20,7 @@ from qe_testingtrace.runner import flows
 
 log = logging.getLogger(__name__)
 
+
 _INSPECT_JS = """() => {
     const attr = (el, name) => el.getAttribute(name) || '';
     const inputs = [...document.querySelectorAll('input, select, textarea')]
@@ -40,6 +41,23 @@ _INSPECT_JS = """() => {
     return { title: document.title || '', url: window.location.href, inputs, buttons };
 }"""
 
+# Las capturas de Playwright no incluyen la barra de direcciones: se superpone un banner con la
+# URL probada para que la evidencia indique el entorno. Usa textContent (nunca innerHTML).
+_EVIDENCE_BANNER_JS = """([label]) => {
+    const id = '__qe_evidence_banner__';
+    document.getElementById(id)?.remove();
+    const bar = document.createElement('div');
+    bar.id = id;
+    bar.textContent = label;
+    bar.style.cssText = [
+        'position:relative', 'width:100%', 'box-sizing:border-box', 'z-index:2147483647',
+        'padding:6px 12px', 'background:#111827', 'color:#f9fafb',
+        'font:600 13px/1.4 ui-monospace,monospace', 'border-bottom:2px solid #f59e0b',
+        'word-break:break-all',
+    ].join(';');
+    (document.body || document.documentElement).prepend(bar);
+}"""
+
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
@@ -49,6 +67,19 @@ class Outcome:
     trace: Path | None = None
     steps: tuple[StepResult, ...] = field(default=())
     signals: tuple[dict[str, str], ...] = field(default=())
+
+
+def _stamp_url_banner(page: Page, scenario: Scenario, passed: bool) -> None:
+    """Superpone la URL de prueba en la página; si falla, la captura se toma igualmente."""
+    parts = urlsplit(page.url)
+    shown = f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.netloc else page.url
+    when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    status = "PASSED" if passed else "FAILED"
+    label = f"URL de prueba: {shown}  |  Caso: {scenario.case_key}  |  {status}  |  {when}"
+    try:
+        page.evaluate(_EVIDENCE_BANNER_JS, [label])
+    except PlaywrightError:
+        log.debug("No se pudo superponer la URL en la captura de %s", scenario.case_key)
 
 
 def origin_of(url: str) -> str:
@@ -234,7 +265,7 @@ class BrowserRunner:
     def run_scenario(
         self, scenario: Scenario, evidence_dir: Path, trace_dir: Path | None = None
     ) -> Outcome:
-        """Ejecuta un escenario; ante fallo guarda una captura.
+        """Ejecuta un escenario y guarda una captura de evidencia (aprobado o fallido).
 
         Siempre recoge señales ligeras del navegador. La traza pesada de Playwright
         solo se graba si se indica ``trace_dir`` (opcional, para depuración).
@@ -266,7 +297,7 @@ class BrowserRunner:
             except PlaywrightError as exc:
                 passed, detail = False, f"Error de navegador: {_first_line(exc)}"
 
-            shot = None if passed else self._screenshot(page, evidence_dir, scenario)
+            shot = self._screenshot(page, evidence_dir, scenario, passed)
             trace = (
                 self._save_trace(context, trace_dir, scenario) if trace_dir is not None else None
             )
@@ -286,11 +317,14 @@ class BrowserRunner:
         return path
 
     @staticmethod
-    def _screenshot(page: Page, directory: Path, scenario: Scenario) -> Path | None:
+    def _screenshot(
+        page: Page, directory: Path, scenario: Scenario, passed: bool = False
+    ) -> Path | None:
         directory.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
-        path = directory / f"fail_{_safe_name(scenario.case_key)}_{stamp}.png"
+        status = "PASSED" if passed else "FAILED"
+        path = directory / f"{_safe_name(scenario.case_key)}_{status}.png"
         try:
+            _stamp_url_banner(page, scenario, passed)
             page.screenshot(path=str(path), full_page=True)
         except PlaywrightError:
             log.warning("No se pudo capturar evidencia para %s", scenario.case_key)

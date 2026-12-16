@@ -9,6 +9,8 @@ def test_defaults(tmp_path):
     assert s.runner.headless is True
     assert s.runner.trace_runs == 0  # trazas pesadas desactivadas por defecto
     assert s.runner.log_max_kb == 1024
+    assert s.runner.evidence_runs == 5
+    assert s.paths.evidence == tmp_path / "artifacts" / "evidence"
     assert s.runner.workers == 3 and s.runner.reuse_session is False
     assert s.paths.events_log == tmp_path / "artifacts" / "events.jsonl"
     assert s.paths.artifacts == tmp_path / "artifacts"

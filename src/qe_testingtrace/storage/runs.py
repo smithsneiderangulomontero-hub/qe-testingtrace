@@ -57,6 +57,25 @@ class RunStore:
             atomic_write_text(self.path, json.dumps(runs, indent=2, ensure_ascii=False))
         return changed
 
+    def drop_screenshots(self, keep_run_ids: set[str]) -> int:
+        """Quita la referencia a capturas de los runs que no están en ``keep_run_ids``.
+
+        También descarta referencias del formato antiguo (sin carpeta de run), que ya no existen.
+        """
+        runs = self.load()
+        changed = 0
+        for run in runs:
+            run_id = str(run.get("run_id", ""))
+            results = run.get("results", [])
+            for item in results if isinstance(results, list) else []:
+                shot = item.get("screenshot") if isinstance(item, dict) else None
+                if shot and (run_id not in keep_run_ids or "/" not in str(shot)):
+                    item["screenshot"] = None
+                    changed += 1
+        if changed:
+            atomic_write_text(self.path, json.dumps(runs, indent=2, ensure_ascii=False))
+        return changed
+
     def latest(self) -> dict[str, Any] | None:
         runs = self.load()
         return runs[-1] if runs else None

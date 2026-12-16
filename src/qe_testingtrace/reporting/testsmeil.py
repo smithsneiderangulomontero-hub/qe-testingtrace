@@ -322,12 +322,14 @@ def _evidence(last: Mapping[str, Any]) -> str:
     shot = last.get("screenshot")
     if not shot:
         return ""
-    name = str(shot).replace("\\", "/").rsplit("/", 1)[-1]
-    url = f"/artifacts/{quote(name, safe='')}"
+    parts = str(shot).replace("\\", "/").split("/")
+    url = "/evidence/" + "/".join(quote(p, safe="") for p in parts)
+    failed = str(last.get("status", "")).upper() == "FAILED"
+    label = "Evidencia de fallo" if failed else "Evidencia (incluye URL de prueba)"
     return (
-        '<div class="evidence"><div class="muted">Evidencia de fallo</div>'
+        f'<div class="evidence"><div class="muted">{label}</div>'
         f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
-        f'<img src="{url}" alt="Captura del fallo" loading="lazy"></a></div>'
+        f'<img src="{url}" alt="Captura del caso" loading="lazy"></a></div>'
     )
 
 

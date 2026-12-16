@@ -24,7 +24,10 @@ ALL_FEATURES = ("login", "inventory", "sort", "cart", "checkout", "logout")
 
 
 class FakeRunner:
-    def __init__(self, page=LOGIN_PAGE, fail=(), crash=(), features=ALL_FEATURES):
+    def __init__(
+        self, page=LOGIN_PAGE, fail=(), crash=(), features=ALL_FEATURES, evidence_on_pass=False
+    ):
+        self.evidence_on_pass = evidence_on_pass
         self.page, self.fail, self.crash = page, set(fail), set(crash)
         self.features = features
 
@@ -44,8 +47,15 @@ class FakeRunner:
         if scenario.case_key in self.crash:
             raise RuntimeError("kaput")
         if scenario.case_key in self.fail:
-            shot = evidence_dir / "fail_x.png"
+            shot = evidence_dir / f"{scenario.case_key}_FAILED.png"
+            shot.parent.mkdir(parents=True, exist_ok=True)
+            shot.write_bytes(b"\x89PNG-fake")
             return Outcome(False, "mismatch", shot)
+        if self.evidence_on_pass:
+            shot = evidence_dir / f"{scenario.case_key}_PASSED.png"
+            shot.parent.mkdir(parents=True, exist_ok=True)
+            shot.write_bytes(b"\x89PNG-fake")
+            return Outcome(True, "ok", shot)
         return Outcome(True, "ok")
 
 
@@ -65,6 +75,70 @@ def test_full_run_persists_everything(settings):
     assert settings.paths.latest_report.read_text().startswith("<!doctype html>")
     rules = settings.paths.business_rules.read_text()
     assert "[caso:sd-neg-01]" in rules and "fallo observado" in rules
+
+
+def test_passed_cases_keep_their_evidence_in_report(settings):
+    record = execute_run(settings, factory(FakeRunner(evidence_on_pass=True)))
+    assert all(r.screenshot == f"{record.run_id}/{r.case_key}_PASSED.png" for r in record.results)
+    report = settings.paths.latest_report.read_text()
+    assert report.count('class="ev"') == 12
+    assert "data:image/png;base64," in report  # incrustadas: el HTML no depende de los .png
+    assert '.png"' not in report
+    assert all("Evidencia:" not in r.detail for r in record.results)  # solo se anota en fallos
+
+
+def test_report_does_not_embed_files_outside_evidence_dir(tmp_path):
+    from qe_testingtrace.reporting.executive import render_executive_report
+
+    secret = tmp_path / "secret.png"
+    secret.write_bytes(b"\x89PNG")
+    evidence = tmp_path / "artifacts"
+    evidence.mkdir()
+    run = {"results": [{"case_id": 1, "screenshot": "../secret.png"}]}
+
+    report = render_executive_report(run, evidence_dir=evidence)
+
+    assert "base64" not in report and "Captura no disponible" in report
+
+
+def test_evidence_is_grouped_per_run_and_only_recent_runs_are_kept(settings):
+    settings = replace(settings, runner=replace(settings.runner, evidence_runs=2))
+    runs = [execute_run(settings, factory(FakeRunner(evidence_on_pass=True))) for _ in range(3)]
+
+    folders = sorted(p.name for p in settings.paths.evidence.iterdir())
+    assert folders == sorted(r.run_id for r in runs[1:])
+    assert len(list((settings.paths.evidence / runs[2].run_id).glob("*.png"))) == 12
+    assert list(settings.paths.artifacts.glob("*.png")) == []  # nada suelto en artifacts/
+    stored = {r["run_id"]: r for r in json.loads(settings.paths.runs_file.read_text())}
+    assert all(x["screenshot"] is None for x in stored[runs[0].run_id]["results"])
+    assert all(x["screenshot"] for x in stored[runs[2].run_id]["results"])
+    assert stored[runs[0].run_id]["results"][0]["status"]  # el resultado se conserva
+
+
+def test_evidence_runs_zero_keeps_screenshots_only_inside_the_report(settings):
+    settings = replace(settings, runner=replace(settings.runner, evidence_runs=0))
+    execute_run(settings, factory(FakeRunner(evidence_on_pass=True)))
+
+    assert not settings.paths.evidence.exists()
+    assert settings.paths.latest_report.read_text().count("data:image/png;base64,") == 12
+
+
+def test_prune_evidence_removes_old_folders_and_legacy_flat_files(tmp_path):
+    from qe_testingtrace.runner.service import prune_evidence
+
+    evidence, artifacts = tmp_path / "evidence", tmp_path
+    for run in ("r1", "r2"):
+        (evidence / run).mkdir(parents=True)
+        (evidence / run / "a.png").write_bytes(b"x")
+    legacy = [artifacts / "evidence_a.png", artifacts / "fail_b.png"]
+    for path in legacy:
+        path.write_bytes(b"x")
+    other = artifacts / "notes.txt"
+    other.write_text("x")
+
+    assert prune_evidence(evidence, artifacts, {"r2"}) == ["r1"]
+    assert (evidence / "r2" / "a.png").exists() and not (evidence / "r1").exists()
+    assert other.exists() and not any(p.exists() for p in legacy)
 
 
 def test_failed_case_is_prioritized_next_run(settings):

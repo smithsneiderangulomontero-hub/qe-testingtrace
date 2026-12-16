@@ -103,8 +103,10 @@ def server(paths):
         "results": [{**RUN["results"][0], "case_key": "SD-POS-01"}],
     }
     paths.runs_file.write_text(json.dumps([run]))
-    (paths.artifacts / "fail_a.png").write_bytes(b"\x89PNG")
-    (paths.artifacts / "secret.txt").write_text("nope")
+    (paths.evidence / "r1").mkdir(parents=True)
+    (paths.evidence / "r1" / "a.png").write_bytes(b"\x89PNG")
+    (paths.evidence / "r1" / "secret.txt").write_text("nope")
+    (paths.artifacts / "top.png").write_bytes(b"\x89PNG")
     srv = create_server(paths, port=0, definitions=DEFINITIONS)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
@@ -151,10 +153,14 @@ def test_static_assets_and_version(server):
 
 
 def test_only_pngs_served_and_no_traversal(server):
-    assert get(server + "/artifacts/fail_a.png").status == 200
-    assert get(server + "/artifacts/secret.txt").status == 404
+    assert get(server + "/evidence/r1/a.png").status == 200
+    assert get(server + "/evidence/r1/secret.txt").status == 404
+    assert get(server + "/evidence/a.png").status == 404  # falta la carpeta del run
+    assert get(server + "/evidence/r1/x/a.png").status == 404  # sin subrutas
+    assert get(server + "/evidence/..%2Ftop.png").status == 404
+    assert get(server + "/evidence/r1/..%2F..%2Ftop.png").status == 404
+    assert get(server + "/evidence/%2E%2E/top.png").status == 404
     assert get(server + "/artifacts/runs.json").status == 404
-    assert get(server + "/artifacts/..%2F..%2Fetc%2Fpasswd.png").status == 404
     assert get(server + "/nope").status == 404
 
 

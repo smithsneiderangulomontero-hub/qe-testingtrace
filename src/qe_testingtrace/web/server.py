@@ -96,8 +96,8 @@ def make_handler(
             elif raw_path in _STATIC:
                 content, ctype = _STATIC[raw_path]
                 self._send(HTTPStatus.OK, content.encode("utf-8"), ctype, cache="no-cache")
-            elif raw_path.startswith("/artifacts/"):
-                self._serve_screenshot(unquote(raw_path.removeprefix("/artifacts/")))
+            elif raw_path.startswith("/evidence/"):
+                self._serve_screenshot(unquote(raw_path.removeprefix("/evidence/")))
             else:
                 query = dict(parse_qsl(urlsplit(self.path).query)[:8])
                 page = render_route(
@@ -113,13 +113,20 @@ def make_handler(
                     self._send(page.status, page.body.encode("utf-8"), "text/html; charset=utf-8")
 
         def _serve_screenshot(self, name: str) -> None:
-            # Solo capturas PNG directamente dentro de artifacts/ (sin subrutas ni otros tipos).
-            if "/" in name or "\\" in name or not name.lower().endswith(".png"):
+            # Solo PNG con forma <run_id>/<archivo>.png dentro de artifacts/evidence/.
+            parts = name.split("/")
+            if (
+                len(parts) != 2
+                or not all(parts)
+                or "\\" in name
+                or any(p in {".", ".."} for p in parts)
+                or not name.lower().endswith(".png")
+            ):
                 self._text(HTTPStatus.NOT_FOUND, "Not found")
                 return
-            base = paths.artifacts.resolve()
+            base = paths.evidence.resolve()
             file_path = (base / name).resolve()
-            if file_path.parent != base or not file_path.is_file():
+            if file_path.parent.parent != base or not file_path.is_file():
                 self._text(HTTPStatus.NOT_FOUND, "Not found")
                 return
             self._send(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 from pathlib import Path
 from typing import Any
@@ -21,8 +22,28 @@ from qe_testingtrace.reporting.riskmatrix import (
     render_risk_matrix,
 )
 
+_MAX_EMBED_BYTES = 5 * 1024 * 1024
 
-def render_executive_report(run_record: dict[str, Any]) -> str:
+
+def _embed_png(evidence_dir: Path | None, screenshot: object) -> str | None:
+    """Devuelve la captura como data URI (el informe queda autocontenido) o ``None``."""
+    if evidence_dir is None or not screenshot:
+        return None
+    base = evidence_dir.resolve()
+    path = (base / str(screenshot).replace("\\", "/")).resolve()
+    if not path.is_relative_to(base) or path.suffix.lower() != ".png" or not path.is_file():
+        return None
+    try:
+        if path.stat().st_size > _MAX_EMBED_BYTES:
+            return None
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+
+def render_executive_report(run_record: dict[str, Any], evidence_dir: Path | None = None) -> str:
+    """Genera el informe HTML. Con ``evidence_dir`` las capturas se incrustan en el propio HTML."""
     run_id = html.escape(str(run_record.get("run_id", "")))
     run_name = html.escape(str(run_record.get("name", "Ejecución QA")))
     target_url = html.escape(str(run_record.get("target_url", "")))
@@ -64,12 +85,18 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
                 if clean_labels:
                     labels_text = f'<div class="sub-tags">{html.escape(clean_labels)}</div>'
 
-            if screenshot:
-                img_name = html.escape(Path(str(screenshot)).name)
+            data_uri = _embed_png(evidence_dir, screenshot)
+            if data_uri:
+                anchor = f"ev-{case_id}"
                 evidence_cell = (
-                    f'<a class="ev-link" href="{img_name}" target="_blank" rel="noopener noreferrer">'
-                    f"Ver captura ({img_name})</a>"
+                    f'<figure class="ev" id="{anchor}">'
+                    f'<a class="ev-close" href="#ev-none">✕ Cerrar</a>'
+                    f'<a class="ev-open" href="#{anchor}" title="Clic para ampliar">'
+                    f'<img src="{data_uri}" alt="Evidencia {title}"></a>'
+                    f'<figcaption class="muted">Clic para ampliar</figcaption></figure>'
                 )
+            elif screenshot:
+                evidence_cell = '<span class="muted">Captura no disponible</span>'
             else:
                 evidence_cell = '<span class="muted">—</span>'
 
@@ -318,12 +345,40 @@ def render_executive_report(run_record: dict[str, Any]) -> str:
       max-width: 340px;
       word-break: break-word;
     }}
-    .ev-link {{
-      color: var(--accent);
-      text-decoration: none;
-      font-size: 0.82rem;
+    .ev {{ margin: 0; }}
+    .ev-open img {{
+      width: 220px;
+      max-width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: block;
+      cursor: zoom-in;
     }}
-    .ev-link:hover {{ text-decoration: underline; }}
+    .ev figcaption {{ font-size: 0.74rem; margin-top: 3px; }}
+    .ev-close {{ display: none; }}
+    .ev:target {{
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(2, 6, 23, 0.94);
+      overflow: auto;
+      padding: 48px 24px 24px;
+    }}
+    .ev:target .ev-close {{
+      display: block;
+      position: fixed;
+      top: 12px;
+      right: 20px;
+      color: var(--text);
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 12px;
+      text-decoration: none;
+      font-weight: 700;
+    }}
+    .ev:target .ev-open img {{ width: auto; max-width: 100%; margin: 0 auto; cursor: default; }}
+    .ev:target figcaption {{ display: none; }}
     .muted {{ color: var(--muted); }}
     .empty-row {{ text-align: center; color: var(--muted); padding: 20px; }}
 {COVERAGE_CSS}
