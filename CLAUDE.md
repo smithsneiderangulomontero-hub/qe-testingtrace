@@ -30,7 +30,7 @@ web/        servidor local de solo lectura
 settings.py configuración tipada (.env + entorno) · cli.py comandos run/serve
 ```
 
-### Reglas del POM (rama `refactor/pom`)
+### Reglas del POM (ya integrado en `feature/qe-testingtrace`)
 
 - **`pages/` y `components/` no importan** `Scenario`, `StepRecorder` ni `CheckFailed` y **no hacen aserciones de negocio**: solo exponen acciones y estados.
 - **`flows.py` no contiene selectores**: recibe un `Ui` (`ui.login`, `ui.inventory`, `ui.cart`, `ui.checkout`, `ui.header`) y solo narra pasos y asserta. Firma: `Flow = Callable[[Ui, Scenario, StepRecorder], str]`.
@@ -67,7 +67,7 @@ Antes de refactorizar flujos: correr `qe-testingtrace run` y guardar por caso `s
 ## Git
 
 - Commits en español, estilo `feat: …` (ver `git log`). No hacer commit/push/PR sin que el usuario lo pida.
-- Rama `main` ← `feature/qe-testingtrace` (ya subida) ← `refactor/pom` (trabajo actual).
+- Rama `main` ← `feature/qe-testingtrace` (incluye el refactor POM, PR #1 fusionado). Pendiente: PR de `feature/qe-testingtrace` a `main`.
 
 ## Estado del refactor POM
 
