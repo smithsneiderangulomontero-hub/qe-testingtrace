@@ -22,7 +22,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra -m 'not e2e'"
-markers = ["e2e: requiere red y Chromium de Playwright (pytest -m e2e)"]
+markers = [
+    "e2e: requiere red y Chromium de Playwright (pytest -m e2e)",
+    "browser: usa Chromium local con HTML falso, sin red",
+]
 
 [tool.ruff]
 line-length = 100
@@ -39,6 +42,7 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 # Credenciales del sitio demo público y selectores CSS (falsos positivos)
 "src/qe_testingtrace/domain/scenarios.py" = ["S105", "S106"]
 "src/qe_testingtrace/runner/flows.py" = ["S105"]
+"src/qe_testingtrace/pages/login_page.py" = ["S105"]
 
 [tool.mypy]
 python_version = "3.11"
