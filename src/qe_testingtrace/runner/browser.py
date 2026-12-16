@@ -42,6 +42,10 @@ _INSPECT_JS = """() => {
     return { title: document.title || '', url: window.location.href, inputs, buttons };
 }"""
 
+# JPEG calidad 70: ~30 % menos que PNG y el texto del banner sigue legible.
+EVIDENCE_EXT = ".jpg"
+EVIDENCE_JPEG_QUALITY = 70
+
 # Las capturas de Playwright no incluyen la barra de direcciones: se superpone un banner con la
 # URL probada para que la evidencia indique el entorno. Usa textContent (nunca innerHTML).
 _EVIDENCE_BANNER_JS = """([label]) => {
@@ -314,10 +318,12 @@ class BrowserRunner:
     ) -> Path | None:
         directory.mkdir(parents=True, exist_ok=True)
         status = "PASSED" if passed else "FAILED"
-        path = directory / f"{_safe_name(scenario.case_key)}_{status}.png"
+        path = directory / f"{_safe_name(scenario.case_key)}_{status}{EVIDENCE_EXT}"
         try:
             _stamp_url_banner(page, scenario, passed)
-            page.screenshot(path=str(path), full_page=True)
+            page.screenshot(
+                path=str(path), type="jpeg", quality=EVIDENCE_JPEG_QUALITY, full_page=True
+            )
         except PlaywrightError:
             log.warning("No se pudo capturar evidencia para %s", scenario.case_key)
             return None

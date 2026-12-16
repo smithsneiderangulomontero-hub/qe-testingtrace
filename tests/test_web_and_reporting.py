@@ -105,6 +105,7 @@ def server(paths):
     paths.runs_file.write_text(json.dumps([run]))
     (paths.evidence / "r1").mkdir(parents=True)
     (paths.evidence / "r1" / "a.png").write_bytes(b"\x89PNG")
+    (paths.evidence / "r1" / "b.jpg").write_bytes(b"\xff\xd8\xff")
     (paths.evidence / "r1" / "secret.txt").write_text("nope")
     (paths.artifacts / "top.png").write_bytes(b"\x89PNG")
     srv = create_server(paths, port=0, definitions=DEFINITIONS)
@@ -154,6 +155,8 @@ def test_static_assets_and_version(server):
 
 def test_only_pngs_served_and_no_traversal(server):
     assert get(server + "/evidence/r1/a.png").status == 200
+    jpg = get(server + "/evidence/r1/b.jpg")
+    assert jpg.status == 200 and jpg.headers["Content-Type"] == "image/jpeg"
     assert get(server + "/evidence/r1/secret.txt").status == 404
     assert get(server + "/evidence/a.png").status == 404  # falta la carpeta del run
     assert get(server + "/evidence/r1/x/a.png").status == 404  # sin subrutas

@@ -101,6 +101,24 @@ def test_report_does_not_embed_files_outside_evidence_dir(tmp_path):
     assert "base64" not in report and "Captura no disponible" in report
 
 
+def test_report_embeds_jpeg_and_legacy_png_with_their_mime(tmp_path):
+    from qe_testingtrace.reporting.executive import render_executive_report
+
+    (tmp_path / "r1").mkdir()
+    (tmp_path / "r1" / "a.jpg").write_bytes(b"\xff\xd8\xff")
+    (tmp_path / "r1" / "b.png").write_bytes(b"\x89PNG")
+    run = {
+        "results": [
+            {"case_id": 1, "screenshot": "r1/a.jpg"},
+            {"case_id": 2, "screenshot": "r1/b.png"},
+        ]
+    }
+
+    report = render_executive_report(run, evidence_dir=tmp_path)
+
+    assert "data:image/jpeg;base64," in report and "data:image/png;base64," in report
+
+
 def test_evidence_is_grouped_per_run_and_only_recent_runs_are_kept(settings):
     settings = replace(settings, runner=replace(settings.runner, evidence_runs=2))
     runs = [execute_run(settings, factory(FakeRunner(evidence_on_pass=True))) for _ in range(3)]

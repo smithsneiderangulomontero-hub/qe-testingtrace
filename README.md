@@ -139,7 +139,7 @@ tail -f artifacts/events.jsonl | jq -c .                         # en vivo
 jq -c 'select(.level=="error")' artifacts/events.jsonl            # solo errores
 ```
 
-Nunca se registran contraseñas; los textos se acotan a 500 caracteres. Además, **cada caso guarda una captura de evidencia**, agrupada por corrida: `artifacts/evidence/<run_id>/<CASO>_PASSED.png` (o `_FAILED.png` si falla).
+Nunca se registran contraseñas; los textos se acotan a 500 caracteres. Además, **cada caso guarda una captura de evidencia**, agrupada por corrida: `artifacts/evidence/<run_id>/<CASO>_PASSED.jpg` (o `_FAILED.jpg` si falla; JPEG calidad 70, ~30 % menos que PNG con la URL legible).
 
 **Evidencias (capturas) y trazabilidad del entorno.** Las capturas de Playwright no incluyen la barra de direcciones del navegador, por lo que cada imagen se genera con un **banner superior** que muestra la **URL de prueba** (sin query string), el **caso**, el **estado** y la **fecha/hora** de la captura:
 
@@ -149,9 +149,9 @@ URL de prueba: https://www.saucedemo.com/checkout-complete.html  |  Caso: SD-POS
 
 Así, ante una auditoría, cada evidencia indica por sí sola contra qué entorno se ejecutó. La imagen se toma al terminar el caso, de modo que la URL es la de la última página visitada. El banner solo se superpone en la imagen guardada; no modifica el resultado de la prueba.
 
-Las evidencias se ven como miniatura en la columna **Evidencia** del informe ejecutivo (`artifacts/latest_executive_report.html`; clic para ampliar y **✕ Cerrar** para volver) y en el detalle de cada caso/run de TestSmeil. En el informe ejecutivo las imágenes van **incrustadas (base64) en el propio HTML**: es un único archivo autocontenido (~150 KB por caso), se puede enviar o archivar solo y las capturas se ven únicamente al abrirlo, sin depender de los `.png` ni de ninguna ruta.
+Las evidencias se ven como miniatura en la columna **Evidencia** del informe ejecutivo (`artifacts/latest_executive_report.html`; clic para ampliar y **✕ Cerrar** para volver) y en el detalle de cada caso/run de TestSmeil. En el informe ejecutivo las imágenes van **incrustadas (base64) en el propio HTML**: es un único archivo autocontenido (~90 KB por caso, ~1 MB en total), se puede enviar o archivar solo y las capturas se ven únicamente al abrirlo, sin depender de los `.png` ni de ninguna ruta.
 
-**Retención y limpieza.** Solo se conservan las carpetas de evidencia de las `QA_EVIDENCE_RUNS` corridas más recientes (por defecto **5**, ~12 PNG cada una). Al terminar cada corrida se borran las carpetas más antiguas y se quita la referencia a la imagen en `runs.json`; los resultados del historial se conservan. Con `QA_EVIDENCE_RUNS=0` no queda ninguna imagen en disco: las capturas solo existen dentro del informe HTML de la última corrida. La estructura queda así:
+**Retención y limpieza.** Solo se conservan las carpetas de evidencia de las `QA_EVIDENCE_RUNS` corridas más recientes (por defecto **5**, ~12 imágenes cada una). Al terminar cada corrida se borran las carpetas más antiguas y se quita la referencia a la imagen en `runs.json`; los resultados del historial se conservan. Con `QA_EVIDENCE_RUNS=0` no queda ninguna imagen en disco: las capturas solo existen dentro del informe HTML de la última corrida. La estructura queda así:
 
 ```
 artifacts/
@@ -159,7 +159,7 @@ artifacts/
 ├── runs.json · events.jsonl
 └── evidence/
    └── local_20261216_211632_d068/  # una carpeta por corrida
-       ├── SD-POS-01_PASSED.png
+       ├── SD-POS-01_PASSED.jpg
        └── …
 ```
 
@@ -230,7 +230,7 @@ El riesgo combina riesgo base, prioridad, contexto (`login`, `locked`) y la **ra
 ## Seguridad
 
 - Secretos fuera de `repr`/logs; `.env` ignorado por git.
-- TestSmeil: escucha solo en loopback, valida cabecera `Host`, CSP sin scripts en línea (`script-src 'self'`), `nosniff`, solo sirve capturas `.png` de `artifacts/evidence/<run_id>/` (sin subrutas ni otros tipos).
+- TestSmeil: escucha solo en loopback, valida cabecera `Host`, CSP sin scripts en línea (`script-src 'self'`), `nosniff`, solo sirve capturas `.png`/`.jpg` de `artifacts/evidence/<run_id>/` (sin subrutas ni otros tipos).
 - Datos del historial y del sitio probado se escapan al renderizar y se sanean antes de escribirse en el markdown.
 - Escrituras atómicas; un `runs.json` corrupto se aparta (`runs.json.corrupt-*`) en vez de sobrescribirse.
 

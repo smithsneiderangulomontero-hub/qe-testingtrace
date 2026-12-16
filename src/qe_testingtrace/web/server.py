@@ -7,11 +7,13 @@ import logging
 from collections.abc import Sequence
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from qe_testingtrace import APP_NAME
 from qe_testingtrace.domain.models import Scenario
 from qe_testingtrace.reporting.assets import CSS, JS
+from qe_testingtrace.reporting.executive import IMAGE_MIME
 from qe_testingtrace.reporting.testsmeil import render_route
 from qe_testingtrace.settings import Paths
 from qe_testingtrace.storage.events import EventLog
@@ -113,14 +115,14 @@ def make_handler(
                     self._send(page.status, page.body.encode("utf-8"), "text/html; charset=utf-8")
 
         def _serve_screenshot(self, name: str) -> None:
-            # Solo PNG con forma <run_id>/<archivo>.png dentro de artifacts/evidence/.
+            # Solo PNG/JPG con forma <run_id>/<archivo> dentro de artifacts/evidence/.
             parts = name.split("/")
             if (
                 len(parts) != 2
                 or not all(parts)
                 or "\\" in name
                 or any(p in {".", ".."} for p in parts)
-                or not name.lower().endswith(".png")
+                or Path(name).suffix.lower() not in IMAGE_MIME
             ):
                 self._text(HTTPStatus.NOT_FOUND, "Not found")
                 return
@@ -130,7 +132,10 @@ def make_handler(
                 self._text(HTTPStatus.NOT_FOUND, "Not found")
                 return
             self._send(
-                HTTPStatus.OK, file_path.read_bytes(), "image/png", cache="private, max-age=3600"
+                HTTPStatus.OK,
+                file_path.read_bytes(),
+                IMAGE_MIME[file_path.suffix.lower()],
+                cache="private, max-age=3600",
             )
 
         def log_message(self, format: str, *args: object) -> None:

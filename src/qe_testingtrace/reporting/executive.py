@@ -23,15 +23,18 @@ from qe_testingtrace.reporting.riskmatrix import (
 )
 
 _MAX_EMBED_BYTES = 5 * 1024 * 1024
+# Formatos de evidencia aceptados (los PNG son de corridas anteriores al paso a JPEG).
+IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg"}
 
 
-def _embed_png(evidence_dir: Path | None, screenshot: object) -> str | None:
+def _embed_image(evidence_dir: Path | None, screenshot: object) -> str | None:
     """Devuelve la captura como data URI (el informe queda autocontenido) o ``None``."""
     if evidence_dir is None or not screenshot:
         return None
     base = evidence_dir.resolve()
     path = (base / str(screenshot).replace("\\", "/")).resolve()
-    if not path.is_relative_to(base) or path.suffix.lower() != ".png" or not path.is_file():
+    mime = IMAGE_MIME.get(path.suffix.lower())
+    if not path.is_relative_to(base) or mime is None or not path.is_file():
         return None
     try:
         if path.stat().st_size > _MAX_EMBED_BYTES:
@@ -39,7 +42,7 @@ def _embed_png(evidence_dir: Path | None, screenshot: object) -> str | None:
         data = path.read_bytes()
     except OSError:
         return None
-    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
 def render_executive_report(run_record: dict[str, Any], evidence_dir: Path | None = None) -> str:
@@ -85,7 +88,7 @@ def render_executive_report(run_record: dict[str, Any], evidence_dir: Path | Non
                 if clean_labels:
                     labels_text = f'<div class="sub-tags">{html.escape(clean_labels)}</div>'
 
-            data_uri = _embed_png(evidence_dir, screenshot)
+            data_uri = _embed_image(evidence_dir, screenshot)
             if data_uri:
                 anchor = f"ev-{case_id}"
                 evidence_cell = (
